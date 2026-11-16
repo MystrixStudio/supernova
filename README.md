@@ -54,3 +54,13 @@ La comparación nocturna y la limpieza de la luz se describen en [VALIDACION.md]
 - Todos los audios usan el volumen MASTER. La temporizacion, comandos, paquetes y ausencia de dano/destruccion permanecen igual.
 - El frente expansivo es un efecto angular del cielo, **no** una simulacion fisica de onda de choque sobre el terreno.
 - Esta revision debe comprobarse visualmente en Minecraft con el fork MYSTRIX de Veil. No se ha certificado el framerate ni compatibilidad con drivers AMD, Iris o shaderpacks.
+
+## V2 experimental: ruido AMD, volumen y audio
+
+- Los nombres del ruido GLSL tienen prefijo propio (`novaNoise3`, `novaFbm3`, `novaFbm5`), para evitar choques con `noise1` a `noise4` u otros includes.
+- Se conserva la paleta y la textura procedural del plasma. La aproximacion celular examina 8 vecinas en vez de 27 y el interior de la explosión gana seis capas de gas con absorcion; son cambios visuales que requieren revision dentro del juego.
+- El destello mira la posicion proyectada exacta del nucleo y consulta la profundidad en ese punto, en vez de asumir que siempre esta en el centro de la pantalla.
+- La banda sonora mantiene MASTER; hay un silencio de 0.3 s previo al impacto y dos ecos reproducidos a menor tono/volumen usando el mismo archivo `explosion.ogg`.
+- La vibracion responde al frente de impacto y se puede reducir junto con el destello mediante argumentos JVM: `-Dsupernovaveil.flash=0.5` y `-Dsupernovaveil.shake=0.5` (0 = desactivado, 1 = valor predeterminado).
+- Las ondas actuales son celestes/direccionales y la luz diferida de Veil ilumina el terreno; no se implementa una esfera de colision fisica ni destruccion del mundo.
+- **Sin certificacion AMD/GPU ni build local para esta revision:** ejecutar Gradle/CI y verificar shaders en AMD y NVIDIA antes de fusionar.
