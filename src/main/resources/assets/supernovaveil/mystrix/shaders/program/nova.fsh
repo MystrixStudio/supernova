@@ -270,12 +270,17 @@ float novaSoftRays(float angle, float seconds) {
 // Density is constant along StarDirection: shafts stay aligned in world space
 // when the camera moves, unlike UV streak overlays.
 float novaWorldShaft(vec3 worldPos, vec3 right, vec3 up, float seconds) {
-    vec2 lane = vec2(dot(worldPos, right), dot(worldPos, up)) * 0.040;
-    float a = 0.5 + 0.5 * sin(lane.x * 1.7 + seconds * 0.31
-                               + 0.55 * sin(lane.y * 0.85));
-    float b = 0.5 + 0.5 * sin(lane.y * 1.4 - seconds * 0.24
-                               + 0.45 * sin(lane.x * 0.70));
-    return smoothstep(0.48, 0.83, 0.60 * a + 0.40 * b);
+    // Wide ribbons: two smooth sets of bands in the plane perpendicular
+    // to the celestial light direction. Their 3D alignment stays fixed.
+    vec2 plane = vec2(dot(worldPos, right), dot(worldPos, up)) * 0.030;
+    float bentX = plane.x + 0.25 * sin(plane.y * 0.65 + seconds * 0.24);
+    float broadWave = 0.5 + 0.5 * sin(bentX * 1.90 + seconds * 0.21);
+    float narrowWave = 0.5 + 0.5 * sin((plane.x * 0.40 + plane.y * 0.70) * 3.60
+                                       - seconds * 0.15);
+    float broad = smoothstep(0.52, 0.92, broadWave);
+    float narrow = smoothstep(0.67, 0.98, narrowWave);
+    float drift = 0.84 + 0.16 * sin(seconds * 1.20 + plane.x * 0.60);
+    return clamp((0.80 * broad + 0.36 * narrow - 0.24) * drift, 0.0, 1.0);
 }
 
 // Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
@@ -412,23 +417,25 @@ void main(){
     // shine through nearby blocks; only two cheap analytic samples per pixel.
     // This is a low-cost atmospheric approximation, complementing the actual
     // directional Veil light on blocks.
-    if (depth < 0.99995 && dot(ray, D) > 0.74 && EventFade > 0.001) {
+    if (depth < 0.99995 && dot(ray, D) > 0.25 && EventFade > 0.001) {
         vec4 localHit = InverseProjection * vec4(uv * 2.0 - 1.0,
                                                   depth * 2.0 - 1.0, 1.0);
         float hitDistance = length(localHit.xyz / max(abs(localHit.w), 0.0001));
         float pathLength = min(hitDistance, 96.0);
-        float pathWeight = smoothstep(9.0, 75.0, pathLength);
+        float pathWeight = smoothstep(4.0, 46.0, pathLength);
         if (pathWeight > 0.001) {
             vec3 a = CameraWorldPosition + ray * (pathLength * 0.32);
             vec3 b = CameraWorldPosition + ray * (pathLength * 0.78);
             float shaftA = novaWorldShaft(a, right, up, Time);
             float shaftB = novaWorldShaft(b, right, up, Time);
-            float alignment = smoothstep(0.74, 0.98, dot(ray, D));
-            float pulse = 0.80 + 0.20 * sin(Time * 1.85);
-            vec3 atmosphere = vec3(1.0, 0.68, 0.36);
-            if (blast) atmosphere = vec3(0.85, 0.54, 0.96);
-            color += atmosphere * (shaftA + shaftB) * 0.055 * alignment
-                    * pathWeight * pulse * EventFade;
+            float alignment = 0.22 + 0.78 * smoothstep(0.25, 0.96, dot(ray, D));
+            float pulse = 0.84 + 0.16 * sin(Time * 1.85);
+            vec3 atmosphere = vec3(1.0, 0.70, 0.42);
+            if (blast) atmosphere = vec3(0.89, 0.60, 0.97);
+            float ribbonLight = min(0.20,
+                    (0.55 * shaftA + 0.45 * shaftB) * 0.21
+                    * alignment * pathWeight * pulse * EventFade);
+            color += atmosphere * ribbonLight;
         }
     }
 
