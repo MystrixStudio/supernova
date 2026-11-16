@@ -27,9 +27,9 @@ Los comandos /supernova y /supernovaveil usan nivel OP 2. /supernovaveil es el a
 - /supernova estado: direccion, radio y fase.
 - /supernova tiempos <colapso 1..60> <explosion 5..180>: segundos para las estrellas nuevas. Predeterminado 10 / 70. El audio original de colapso dura 10 segundos y no se estira al cambiar este valor.
 
-Un evento por dimension; crear otro reemplaza el anterior. Los jugadores que entran reciben el estado. La musica de entrada tardia comienza al recibir el evento (sin seek de streaming). El evento vive durante la sesion del servidor y no se persiste al reiniciar. Efecto visual, sin dano ni destruccion de bloques.
+Un evento por dimension; crear otro reemplaza el anterior. Los jugadores que entran reciben el estado. La musica de entrada tardia comienza al recibir el evento (sin seek de streaming). Todas las pistas de este mod se reproducen en la categoria MASTER; el volumen de Musica no controla estos sonidos. El evento vive durante la sesion del servidor y no se persiste al reiniciar. Efecto visual, sin dano ni destruccion de bloques.
 
-La supernova se compone sobre los pixeles del cielo despues del mundo, sin reemplazar el sky. Ademas, una luz direccional deferred de Veil ilumina las superficies desde la direccion fija de la estrella: calida en reposo y colapso, blanca al explotar y rosa/turquesa durante la expansion. Usa albedo y normales del renderer y oclusion por bloques del fork. La luz se elimina al detener, expirar, cambiar de dimension o desconectarse. La oclusion por voxeles tiene alcance local alrededor de la camara; no equivale a sombras globales de distancia ilimitada. El terreno mantiene oclusion; el destello breve y la sacudida afectan la escena. Un mod que dibuje mas tarde o escriba profundidad en su cielo puede requerir integracion propia.
+La supernova se compone sobre los pixeles del cielo despues del mundo, sin reemplazar el sky. La detonacion incorpora plasma turbulento, bordes deformados, corona irregular y dos frentes expansivos en el cielo; su radio ya no es una simple ampliacion uniforme. Un destello de exposicion breve se activa al mirar directamente el centro visible durante la compresion y justo al iniciar la detonacion. Al apartar la mirada o quedar oculto el centro por terreno, no se blanquea la pantalla. Los pulsos de luz sobre las superficies se sincronizan desde la luz direccional deferred de Veil. Ademas, una luz direccional deferred de Veil ilumina las superficies desde la direccion fija de la estrella: calida en reposo y colapso, blanca al explotar y rosa/turquesa durante la expansion. Usa albedo y normales del renderer y oclusion por bloques del fork. La luz se elimina al detener, expirar, cambiar de dimension o desconectarse. La oclusion por voxeles tiene alcance local alrededor de la camara; no equivale a sombras globales de distancia ilimitada. El terreno mantiene oclusion; el destello breve y la sacudida afectan la escena. Un mod que dibuje mas tarde o escriba profundidad en su cielo puede requerir integracion propia.
 
 ## Compilar
 
@@ -46,3 +46,11 @@ Luz direccional sincronizada con el evento: cálida durante el colapso, destello
 ![Supernova iluminando el mundo](docs/capturas/06-expansion-luz.png)
 
 La comparación nocturna y la limpieza de la luz se describen en [VALIDACION.md](docs/VALIDACION.md). Se incluyen las capturas con la luz desactivada y activada durante la misma fase. No se ha validado Iris ni otros shaderpacks.
+
+## Cambios cinematograficos (rama de desarrollo)
+
+- El destello que deslumbra depende de hacia donde mira el jugador y de que el centro no este oculto por bloques. No hay fundido blanco global por la explosion.
+- Al detonarse aparecen dos frentes luminosos en el cielo y un plasma con superficie y corona irregulares, ademas de pulsos de luz deferred en el mundo.
+- Todos los audios usan el volumen MASTER. La temporizacion, comandos, paquetes y ausencia de dano/destruccion permanecen igual.
+- El frente expansivo es un efecto angular del cielo, **no** una simulacion fisica de onda de choque sobre el terreno.
+- Esta revision debe comprobarse visualmente en Minecraft con el fork MYSTRIX de Veil. No se ha certificado el framerate ni compatibilidad con drivers AMD, Iris o shaderpacks.
