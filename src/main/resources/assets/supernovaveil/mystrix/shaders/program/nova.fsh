@@ -265,10 +265,12 @@ void main(){
     float collapse = mix(1.0, 0.14, pow(Charge, 2.4));
     float growth = 1.0 - exp(-max(BlastAge, 0.0) / 6.4);
     float maxRadius = min(1.20, AngularRadius * 6.2);
-    float radius = blast ? mix(AngularRadius * 0.14, maxRadius, growth) : AngularRadius * collapse;
+    float radius = AngularRadius * collapse;
+    if (blast) radius = mix(AngularRadius * 0.14, maxRadius, growth);
     if (!blast) radius *= 1.0 + (0.022 + Charge * 0.046) * sin(Time * (2.1 + Charge * 26.0));
 
-    vec3 up = abs(D.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    if (abs(D.y) > 0.98) up = vec3(0.0, 0.0, 1.0);
     vec3 right = normalize(cross(D, up));
     up = normalize(cross(right, D));
     vec2 q = vec2(dot(ray, right), dot(ray, up)) / max(sin(radius), 0.001);
@@ -289,7 +291,9 @@ void main(){
         if (distortedR < 1.0) {
             float mu = sqrt(max(0.0, 1.0 - distortedR * distortedR));
             vec3 n = normalize(right * q.x + up * q.y - D * mu);
-            vec4 surface = blast ? blastSurface(n, distortedR, normalize(q + vec2(0.00001))) : starSurface(n, mu);
+            vec4 surface;
+            if (blast) surface = blastSurface(n, distortedR, normalize(q + vec2(0.00001)));
+            else surface = starSurface(n, mu);
             if (blast && distortedR < 0.96) {
                 vec4 gas = novaGasVolume(q / max(0.64, 1.0 + warp), BlastAge);
                 vec3 volumeColor = gas.rgb / max(gas.a, 0.001);
@@ -300,7 +304,11 @@ void main(){
             alpha = surface.a;
         }
         float outer = max(0.0, distortedR - 1.0);
-        float halo = exp(-outer * (blast ? 7.0 : 5.5)) * smoothstep(0.92, 1.05, distortedR);
+        // Keep numeric falloff separate from branch selection: Veil's expression rewriting
+        // must never turn a bool-valued condition into float * bool in GLSL.
+        float haloFalloff = 5.5;
+        if (blast) haloFalloff = 7.0;
+        float halo = exp(-outer * haloFalloff) * smoothstep(0.92, 1.05, distortedR);
         float flow = 0.5;
         if (r < 1.8) flow = novaFbm3(vec3(cos(angle) * 5.0, sin(angle) * 5.0, Time * 0.25));
         float fingers = 0.09 + 0.23 * flow + 0.12 * pow(max(0.0, sin(angle * 11.0 - Time * 1.4)), 7.0);
@@ -315,7 +323,8 @@ void main(){
         float glare = exp(-theta / max(radius * 1.7, 0.012)) * 0.064;
         float stripe = exp(-abs(dot(ray, up)) / max(radius * 0.026, 0.0001))
                      * exp(-theta / max(radius * 3.2, 0.015));
-        float flare = blast ? exp(-BlastAge / 3.1) * 0.43 : (0.14 + 0.23 * Charge);
+        float flare = 0.14 + 0.23 * Charge;
+        if (blast) flare = exp(-BlastAge / 3.1) * 0.43;
         scene.rgb += hot * (glare + stripe * flare) * EventFade;
     }
 
@@ -352,7 +361,8 @@ void main(){
     float centreVisible = onScreen * step(0.99995,
                             texture(DiffuseDepthSampler, clamp(sourceUV, vec2(0.001), vec2(0.999))).r);
     float preFlash = pow(smoothstep(0.70, 1.0, Charge), 2.0);
-    float flash = blast ? exp(-BlastAge * 11.0) * 0.72 : preFlash * 0.90;
+    float flash = preFlash * 0.90;
+    if (blast) flash = exp(-BlastAge * 11.0) * 0.72;
     float dazzle = clamp(looking * centreVisible * flash * EventFade * FlashScale, 0.0, 0.90);
     color = mix(color, vec3(1.0, 0.975, 0.94), dazzle);
 
