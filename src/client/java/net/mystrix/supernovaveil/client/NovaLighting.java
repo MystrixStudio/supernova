@@ -43,6 +43,7 @@ final class NovaLighting {
             double ignition = pulse(seconds, 0.0, 0.21);
             double echo = pulse(seconds, 0.62, 0.28);
             double recoil = pulse(seconds, 1.47, 0.41);
+            double afterFront = pulse(seconds, 3.25, 0.85);
             float flash = (float) Math.clamp(ignition + 0.42 * echo, 0.0, 1.0);
             red = 0.50f + 0.50f * mix;
             green = 0.92f - 0.40f * mix;
@@ -51,7 +52,7 @@ final class NovaLighting {
             green += (1 - green) * flash;
             blue += (1 - blue) * flash;
             brightness = (float) ((0.30 + 0.70 * Math.exp(-seconds / 12.0)
-                    + 2.15 * ignition + 1.15 * echo + 0.65 * recoil) * fade);
+                    + 2.15 * ignition + 1.15 * echo + 0.65 * recoil + 0.22 * afterFront) * fade);
         }
         // DirectionalLightData stores the direction traveled by light, opposite the source direction.
         LIGHT.setDirection((float) -state.x(), (float) -state.y(), (float) -state.z());
