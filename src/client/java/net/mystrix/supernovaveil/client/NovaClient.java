@@ -64,7 +64,7 @@ public final class NovaClient implements ClientModInitializer {
   if(!activeIn(ctx.world()))return;
   var renderer=VeilRenderSystem.renderer();var shader=renderer.getShaderManager().getShader(ID);var pipeline=renderer.getPostProcessingManager().getPipeline(ID);
   if(shader==null||pipeline==null||!shader.isValid())return;
-  if(!shaderReported){for(String u:new String[]{"InverseProjection","InverseView","StarDirection","Time","Charge","BlastAge","EventFade","AngularRadius","Shake","StarScreenX","StarScreenY","FlashScale"})if(!shader.hasUniform(u)){LoggerFactory.getLogger("supernovaveil").error("Missing supernova uniform {}",u);return;}shaderReported=true;LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY valid=true");}
+  if(!shaderReported){for(String u:new String[]{"InverseProjection","InverseView","StarDirection","CameraWorldPosition","Time","Charge","BlastAge","EventFade","AngularRadius","Shake","StarScreenX","StarScreenY","FlashScale"})if(!shader.hasUniform(u)){LoggerFactory.getLogger("supernovaveil").error("Missing supernova uniform {}",u);return;}shaderReported=true;LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY valid=true");}
   float partial=ctx.tickCounter().getGameTimeDeltaPartialTick(false);double t=now(partial),c=state.countdown(t),b=state.blastAge(t);
   SOURCE_CLIP.set((float)state.x(),(float)state.y(),(float)state.z(),0.0f).mul(ctx.positionMatrix()).mul(ctx.projectionMatrix());
   float sourceX=-2.0f,sourceY=-2.0f;
@@ -75,6 +75,8 @@ public final class NovaClient implements ClientModInitializer {
   shader.getUniform("InverseProjection").setMatrix(INV_PROJ.set(ctx.projectionMatrix()).invert());
   shader.getUniform("InverseView").setMatrix(INV_VIEW.set(ctx.positionMatrix()).invert());
   shader.getUniform("StarDirection").setVector((float)state.x(),(float)state.y(),(float)state.z());
+  var cameraPos=ctx.camera().getPosition();
+  shader.getUniform("CameraWorldPosition").setVector((float)cameraPos.x,(float)cameraPos.y,(float)cameraPos.z);
   shader.getUniform("Time").setFloat((float)(state.age(t)/20.0));
   shader.getUniform("Charge").setFloat((float)(c<0?0:Math.clamp(c/state.collapseTicks(),0,1)));
   shader.getUniform("BlastAge").setFloat(b<0?-1:(float)(b/20.0));
