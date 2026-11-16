@@ -17,7 +17,7 @@ final class NovaLighting {
     static void update(float partial) {
         var mc = Minecraft.getInstance();
         var state = NovaClient.state;
-        if (!auditEnabled || state == null || mc.level == null || !state.dimension().equals(mc.level.dimension().location().toString())) {
+        if (!auditEnabled || !NovaClient.activeIn(mc.level)) {
             clear();
             return;
         }
