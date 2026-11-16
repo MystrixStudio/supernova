@@ -8,74 +8,61 @@ uniform vec3 StarDirection;
 uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale;
 in vec2 texCoord;
 out vec4 fragColor;
-float novaHash3(vec3 p) {
-    p = fract(p * 0.3183099 + 0.1);
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-
-float novaNoise3(vec3 x) {
-    vec3 i = floor(x);
-    vec3 f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(mix(novaHash3(i + vec3(0.0, 0.0, 0.0)), novaHash3(i + vec3(1.0, 0.0, 0.0)), f.x),
-            mix(novaHash3(i + vec3(0.0, 1.0, 0.0)), novaHash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-        mix(mix(novaHash3(i + vec3(0.0, 0.0, 1.0)), novaHash3(i + vec3(1.0, 0.0, 1.0)), f.x),
-            mix(novaHash3(i + vec3(0.0, 1.0, 1.0)), novaHash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
-        f.z);
-}
-
-float novaFbm5(vec3 p) {
-    float a = 0.5;
-    float s = 0.0;
-    for (int i = 0; i < 5; i++) {
-        s += a * novaNoise3(p);
-        p = p * 2.02 + vec3(13.1, 7.7, 3.3);
-        a *= 0.5;
-    }
-    return s;
-}
-
-float novaFbm3(vec3 p) {
-    float a = 0.5;
-    float s = 0.0;
-    for (int i = 0; i < 3; i++) {
-        s += a * novaNoise3(p);
-        p = p * 2.02 + vec3(13.1, 7.7, 3.3);
-        a *= 0.5;
-    }
-    return s;
-}
-
-float h13(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.zyx + 31.32);
-    return fract((p.x + p.y) * p.z);
-}
-
+// Custom functions have unique names, distinct from GLSL noise1..noise4.
 vec3 novaHash33(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
     return fract((p.xxy + p.yxx) * p.zyx);
 }
+float novaGradDot(vec3 i, vec3 f, vec3 o) {
+    return dot(novaHash33(i + o) * 2.0 - 1.0, f - o);
+}
+float novaNoise3(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float n = mix(
+        mix(mix(novaGradDot(i, f, vec3(0,0,0)), novaGradDot(i, f, vec3(1,0,0)), u.x),
+            mix(novaGradDot(i, f, vec3(0,1,0)), novaGradDot(i, f, vec3(1,1,0)), u.x), u.y),
+        mix(mix(novaGradDot(i, f, vec3(0,0,1)), novaGradDot(i, f, vec3(1,0,1)), u.x),
+            mix(novaGradDot(i, f, vec3(0,1,1)), novaGradDot(i, f, vec3(1,1,1)), u.x), u.y),
+        u.z);
+    return clamp(0.5 + 0.65 * n, 0.0, 1.0);
+}
+const mat3 NOVA_ROT = mat3(0.00, 0.80, 0.60,
+                           -0.80, 0.36, -0.48,
+                           -0.60, -0.48, 0.64);
+float novaFbm5(vec3 p) {
+    float a = 0.5, sum = 0.0;
+    for (int i = 0; i < 5; i++) {
+        sum += a * novaNoise3(p);
+        p = NOVA_ROT * p * 2.02 + vec3(13.1, 7.7, 3.3);
+        a *= 0.5;
+    }
+    return clamp(0.484375 + (sum - 0.484375) * 1.5, 0.0, 1.0);
+}
+float novaFbm3(vec3 p) {
+    float a = 0.5, sum = 0.0;
+    for (int i = 0; i < 3; i++) {
+        sum += a * novaNoise3(p);
+        p = NOVA_ROT * p * 2.02 + vec3(13.1, 7.7, 3.3);
+        a *= 0.5;
+    }
+    return clamp(0.4375 + (sum - 0.4375) * 1.5, 0.0, 1.0);
+}
 
 // Cost-bounded animated Worley approximation: 8 neighbours instead of 27.
 // Preserves the rounded gas cells and palette used by the original shader.
 float novaCellular(vec3 p) {
-    vec3 cell = floor(p);
-    vec3 f = fract(p);
+    vec3 base = floor(p - 0.5);
+    vec3 fp = p - base;
     float md = 4.0;
-    for (int x = 0; x <= 1; x++) {
-        for (int y = 0; y <= 1; y++) {
-            for (int z = 0; z <= 1; z++) {
-                vec3 g = vec3(float(x), float(y), float(z));
-                vec3 rnd = novaHash33(cell + g);
-                vec3 point = 0.5 + 0.48 * sin(Time * 0.35 + 6.2831853 * rnd);
-                vec3 delta = g + point - f;
-                md = min(md, dot(delta, delta));
-            }
-        }
+    for (int x = 0; x <= 1; x++)
+    for (int y = 0; y <= 1; y++)
+    for (int z = 0; z <= 1; z++) {
+        vec3 g = vec3(float(x), float(y), float(z));
+        vec3 point = 0.5 + 0.40 * sin(Time * 0.35 + 6.2831853 * novaHash33(base + g));
+        vec3 d = g + point - fp;
+        md = min(md, dot(d, d));
     }
     return sqrt(md);
 }
@@ -106,12 +93,17 @@ vec4 starSurface(vec3 n,float mu){
     float mancha = smoothstep(0.60, 0.74, novaFbm3(q * 0.8 + 3.0));              // manchas solares oscuras
     col *= 1.0 - 0.50 * mancha * (1.0 - Charge);
     col += vec3(1.0, 0.80, 0.45) * pow(gran, 3.0) * 0.30 * (1.0 - Charge);    // centros de celda muy brillantes
-    col = mix(col, vec3(0.50, 0.09, 0.03), vein * 0.45);                 // vetas oscuras, más suaves
+    col = mix(col, vec3(0.50, 0.09, 0.03), vein * 0.45);
+    // Thin solar fissures reveal the pressurized, incandescent interior.
+    float fractureNoise = novaFbm3(qd * 3.1 + vec3(Time * 0.07, 6.0, 2.0));
+    float fractures = pow(max(0.0, 1.0 - abs(fractureNoise - 0.54) / 0.095), 10.0);
+    float cracking = smoothstep(0.32, 0.95, Charge);
+    col += vec3(1.0, 0.71, 0.35) * fractures * cracking * 0.78;                 // vetas oscuras, más suaves
     // volumen de gas: lados claros y oscuros de cada nube
-    float ee = 0.12;
-    float gx = novaFbm3(qd * 2.0 + vec3(ee, 0.0, 0.0)) - novaFbm3(qd * 2.0 - vec3(ee, 0.0, 0.0));
-    float gy = novaFbm3(qd * 2.0 + vec3(0.0, ee, 0.0)) - novaFbm3(qd * 2.0 - vec3(0.0, ee, 0.0));
-    col *= 0.82 + 0.40 * clamp(0.5 - (gx * 0.6 + gy * 0.8) * 2.6, 0.0, 1.0);
+    vec3 qh = qd * 2.0;
+    float h0 = novaFbm3(qh);
+    float h1 = novaFbm3(qh + vec3(0.072, 0.096, 0.0));
+    col *= 0.82 + 0.40 * clamp(0.5 + (h0 - h1) * 5.2, 0.0, 1.0);
     col *= 0.55 + 0.6 * pow(mu, 0.6);                                   // oscurecimiento al borde
     col += vec3(1.0, 0.55, 0.2) * pow(1.0 - mu, 3.0) * 0.6;             // borde encendido
 
@@ -165,18 +157,29 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         float bolsa = 1.0 - smoothstep(0.10, 0.70, novaCellular(qw * 2.3));          // bolsas redondas, como coliflor
         float nube = clamp(mix(dens, bolsa, 0.30) * 1.25 - 0.08, 0.0, 1.0);
         // sombreado falso: la luz viene de arriba-izquierda, así cada bulto tiene su lado claro y su lado oscuro
-        float ee = 0.10;
         vec3 qh = qw * 1.6;
-        float gx = novaFbm3(qh + vec3(ee, 0.0, 0.0)) - novaFbm3(qh - vec3(ee, 0.0, 0.0));
-        float gy = novaFbm3(qh + vec3(0.0, ee, 0.0)) - novaFbm3(qh - vec3(0.0, ee, 0.0));
-        float luzG = clamp(0.5 - (gx * 0.6 + gy * 0.8) * 3.2, 0.0, 1.0);
+        float h0 = novaFbm3(qh);
+        float h1 = novaFbm3(qh + vec3(0.06, 0.08, 0.0));
+        float luzG = clamp(0.5 + (h0 - h1) * 6.4, 0.0, 1.0);
         col *= 0.80 + 0.40 * luzG;
         col = mix(col, col * vec3(0.74, 0.70, 0.92), (1.0 - smoothstep(0.20, 0.55, nube)) * 0.30);      // huecos más fríos
-        col = mix(col, col + vec3(0.18, 0.16, 0.20), smoothstep(0.62, 0.95, nube) * 0.5);       // crestas más claras
+        col = mix(col, col + vec3(0.18, 0.16, 0.20), smoothstep(0.62, 0.95, nube) * 0.5);
+        // Cool, absorbing dust lanes give the gas foreground/background structure.
+        float polvo = smoothstep(0.52, 0.80, novaFbm5(qw * 0.8 + 11.0))
+                    * smoothstep(0.12, 0.55, r) * (1.0 - smoothstep(0.80, 0.95, r));
+        col = mix(col, col * vec3(0.38, 0.22, 0.52), polvo * 0.55);       // crestas más claras
         col = mix(vec3(dot(col, vec3(0.333))), col, 1.25);                                          // que no pierda color
         // hilos finos de gas que se estiran hacia fuera
         float hilo = pow(ridge(novaFbm3(vec3(cs * 6.0, r * 2.0 - T * 0.25) + qw * 0.4)), 5.0);
         col = mix(col, mix(vec3(0.62, 0.95, 1.0), vec3(1.0, 0.55, 0.75), which), hilo * 0.28 * smoothstep(0.1, 0.5, r));
+
+        // Asymmetric lobe streams drift with different angular velocities.
+        float azimuth = atan(cs.y, cs.x);
+        float lobeOne = pow(max(0.0, sin(azimuth * 7.0 - T * 0.66)), 6.0);
+        float lobeTwo = pow(max(0.0, sin(azimuth * 11.0 + T * 0.38)), 7.0);
+        float lobes = (0.27 * lobeOne + 0.16 * lobeTwo)
+                    * smoothstep(0.12, 0.55, r) * (1.0 - smoothstep(0.88, 1.0, r));
+        col += mix(pinkV, tealV, which) * lobes * exp(-T / 14.0);
 
         // núcleo blanco ardiente
         col += vec3(1.0, 0.98, 1.0) * (exp(-r * 9.0) * 1.1 + exp(-r * 3.0) * 0.15);
@@ -185,7 +188,12 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         col += vec3(1.0, 0.88, 0.77) * ignition * exp(-r * 11.0) * 0.8;
 
         float alpha = (1.0 - smoothstep(0.985, 1.0, rr)) * mix(0.93, 0.80, smoothstep(0.3, 0.9, r));
-        alpha *= 1.0 - 0.45 * smoothstep(0.55, 0.97, r) * (1.0 - nube);        // el borde se deshilacha un poco
+        alpha *= 1.0 - 0.45 * smoothstep(0.55, 0.97, r) * (1.0 - nube);
+        // Hot plasma gradually opens into a low-density nebular remnant.
+        float remnant = smoothstep(10.0, 28.0, T);
+        vec3 nebula = mix(vec3(0.76, 0.18, 0.54), vec3(0.17, 0.69, 0.82), which);
+        col = mix(col, nebula * (0.38 + 0.90 * dens), remnant * 0.67);
+        alpha *= mix(1.0, 0.27 + 0.53 * nube, remnant);        // el borde se deshilacha un poco
         return vec4(col, clamp(alpha, 0.0, 1.0));
 }
 // Six camera-facing volume slices add depth without fullscreen ray marching.
@@ -210,6 +218,33 @@ vec4 novaGasVolume(vec2 planar, float seconds) {
         transmittance *= 1.0 - extinction;
     }
     return vec4(radiance, 1.0 - transmittance);
+}
+
+// Three twisted magnetic loops projected around the stellar disc.
+vec3 novaMagneticArcs(vec2 q, float seconds, float charge) {
+    vec3 radiance = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+        float f = float(i);
+        float angle = f * 2.094395 + seconds * (0.10 + 0.035 * f);
+        float cs = cos(angle), sn = sin(angle);
+        vec2 p = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+        float span = 0.58 + 0.10 * f;
+        float x = p.x / span;
+        float height = 0.25 + (1.04 + 0.12 * sin(seconds * 0.6 + f)) * sqrt(max(0.0, 1.0 - x * x));
+        float arc = exp(-abs(p.y - height) / (0.031 + 0.009 * f));
+        float ends = 1.0 - smoothstep(0.83, 1.04, abs(x));
+        float shimmer = 0.65 + 0.35 * sin(seconds * (3.0 + f) + p.x * 22.0);
+        vec3 tint = mix(vec3(1.0, 0.28, 0.08), vec3(1.0, 0.93, 0.53), 0.5 + 0.5 * sin(f * 2.0));
+        radiance += tint * arc * ends * shimmer;
+    }
+    return radiance * (0.11 + 0.62 * smoothstep(0.10, 0.95, charge));
+}
+vec3 novaSoftClip(vec3 c) {
+    vec3 t = max(c - 0.7, 0.0);
+    return min(c, 0.7) + 0.3 * (1.0 - exp(-t / 0.3));
+}
+float novaIGN(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 // Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
@@ -285,17 +320,24 @@ void main(){
     }
 
     vec3 color = mix(scene.rgb, effect, clamp(alpha * EventFade, 0.0, 1.0));
+    if (!blast && depth > 0.99995 && r < 2.25)
+        color += novaMagneticArcs(q, Time, Charge) * EventFade;
     if (blast && depth > 0.99995) {
         // Shock fronts originate at the same fixed point in the sky.
         float front = 0.025 + 1.40 * (1.0 - exp(-BlastAge / 5.5));
         float width = 0.009 + 0.019 * (1.0 - exp(-BlastAge / 7.0));
-        float first = exp(-pow((theta - front) / width, 2.0));
-        float back = exp(-pow((theta - front * 0.76) / (width * 1.45), 2.0));
+        float dF = (theta - front) / width;
+        float first = exp(-dF * dF);
+        float dB = (theta - front * 0.76) / (width * 1.45);
+        float back = exp(-dB * dB);
         vec3 frontColor = mix(vec3(0.42, 1.0, 0.93), vec3(1.0, 0.33, 0.59),
                               0.5 + 0.5 * sin(theta * 14.0 - BlastAge * 0.35));
         color += (frontColor * first + vec3(0.80, 0.42, 1.0) * back * 0.38)
                  * exp(-BlastAge / 13.0) * EventFade * 0.75;
     }
+
+    // Only compress the sky's highlights; keep terrain's lighting untouched.
+    if (depth > 0.99995) color = novaSoftClip(color);
 
     // Looking at the centre temporarily dazzles the eye; looking elsewhere or
     // having the centre blocked by terrain leaves the scene readable.
@@ -314,5 +356,8 @@ void main(){
     float dazzle = clamp(looking * centreVisible * flash * EventFade * FlashScale, 0.0, 0.90);
     color = mix(color, vec3(1.0, 0.975, 0.94), dazzle);
 
+    // One-LSB animated dither reduces banding in smooth halos on LDR targets.
+    if (depth > 0.99995)
+        color += (novaIGN(gl_FragCoord.xy + floor(mod(Time * 60.0, 64.0)) * 5.588238) - 0.5) / 255.0;
     fragColor = vec4(clamp(color, 0.0, 1.0), scene.a);
 }
