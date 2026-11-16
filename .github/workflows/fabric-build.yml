@@ -4,7 +4,7 @@ on:
     branches:
       - main
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -33,3 +33,26 @@ jobs:
             build/libs/*-client.jar
             build/libs/*-server.jar
           if-no-files-found: error
+
+      # GitHub Actions storage quota may block upload-artifact. Releases use a separate asset store.
+      # Only publish our own experimental PR #1, never an untrusted fork PR.
+      - name: Publish preview client and server JARs as a pre-release
+        if: ${{ github.event.pull_request.number == 1 && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          shopt -s nullglob
+          clients=(build/libs/*-client.jar)
+          servers=(build/libs/*-server.jar)
+          if [ "${#clients[@]}" -ne 1 ] || [ "${#servers[@]}" -ne 1 ]; then
+            echo "Expected exactly one client JAR and one server JAR"
+            ls -lh build/libs/
+            exit 1
+          fi
+          tag="supernova-v2.1-preview-${SOURCE_SHA:0:8}"
+          gh release create "$tag" "${clients[0]}" "${servers[0]}" \
+            --target "$SOURCE_SHA" \
+            --title "MYSTRIX Supernova V2.1 experimental (${SOURCE_SHA:0:8})" \
+            --notes "Version de prueba del pull request #1: shader cinematografico, arcos magneticos, fracturas, detonacion asimetrica y nebulosa residual. No validada todavia en GPU AMD/NVIDIA." \
+            --prerelease
