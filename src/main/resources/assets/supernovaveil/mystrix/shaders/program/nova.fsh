@@ -69,10 +69,20 @@ float novaCellular(vec3 p) {
 }
 
 float ridge(float v){return 1.0-abs(2.0*v-1.0);}
+// Reuse a continuous, frame-rate-independent phase for rotating plasma layers.
+vec2 novaSpin(vec2 p, float phase) {
+    float co = cos(phase), si = sin(phase);
+    return vec2(co * p.x - si * p.y, si * p.x + co * p.y);
+}
 vec4 starSurface(vec3 n,float mu){
     // la de siempre, pero hecha de gas: el color se arrastra en remolinos suaves (doble deformación), sin celdas ni bordes duros
     float spd = 0.10 + 0.6 * Charge;
-    vec3 q = n * 3.0 + vec3(0.0, Time * spd * 0.15, Time * spd * 0.1);
+    // Solar cells and fissures co-rotate across the star instead of merely
+    // increasing scale and flickering in place.
+    vec2 rotatingXZ = novaSpin(n.xz, Time * (0.035 + 0.055 * Charge));
+    vec3 spinningNormal = vec3(rotatingXZ.x, n.y, rotatingXZ.y);
+    vec3 q = spinningNormal * 3.0
+           + vec3(0.0, Time * spd * 0.15, Time * spd * 0.1);
     float w = novaFbm3(q * 0.9 - Time * 0.02);
     float w2 = novaFbm3(q * 1.3 + w * 2.0 + vec3(5.0, Time * 0.03, 2.0));
     vec3 qd = q + (vec3(w, w2, novaFbm3(q * 0.8 + 9.0)) - 0.5) * 2.2;      // gas retorcido
@@ -119,19 +129,21 @@ vec4 starSurface(vec3 n,float mu){
 }
 vec4 blastSurface(vec3 n,float r,vec2 cs){
  float T=BlastAge;
+        // The streaming direction twists continuously as the blast unrolls.
+        vec2 streaming = novaSpin(cs, T * 0.105 + 0.25 * sin(T * 0.24 + r * 6.0));
         // rayas radiales (efecto de zoom, salen del centro)
-        float s1 = novaFbm3(vec3(cs * 9.0, r * 1.4 - T * 0.35));
-        float s2 = novaNoise3(vec3(cs * 28.0, r * 2.5 - T * 0.6));
+        float s1 = novaFbm3(vec3(streaming * 9.0, r * 1.4 - T * 0.35));
+        float s2 = novaNoise3(vec3(streaming * 28.0, r * 2.5 - T * 0.6));
         float streak = s1 * 0.65 + s2 * 0.45;
 
         // vetas moteadas rosa / turquesa, arrastradas hacia fuera
-        vec3 q = n * 5.0 + vec3(cs * r * 2.2, -T * 0.08);
+        vec3 q = n * 5.0 + vec3(streaming * r * 2.2, -T * 0.08);
         float w = novaFbm3(q * 0.7 + T * 0.03);
         float m1 = novaFbm5(q + w * 1.7);
         float m2 = novaFbm5(q * 1.8 + w * 2.2 + 7.0);
         float vein = pow(ridge(m1), 5.0);
         float vein2 = pow(ridge(m2), 7.0);
-        float which = smoothstep(0.42, 0.58, novaFbm3(n * 2.5 + 3.0));
+        float which = smoothstep(0.42, 0.58, novaFbm3(n * 2.5 + vec3(T * 0.014, -T * 0.012, 3.0)));
 
         vec3 base = mix(vec3(1.0, 0.98, 1.0), vec3(0.86, 0.84, 0.90), smoothstep(0.0, 0.55, r));
         base *= 0.60 + 0.62 * streak;
@@ -153,7 +165,7 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         col = mix(col, vec3(1.0, 0.25, 0.45) * (0.9 + 0.35 * streak), pinkRim);
 
         // ---- textura de gas: nubes que se hinchan, remolinos y huecos con volumen (los colores siguen siendo los de arriba)
-        vec3 qg = n * 3.4 + vec3(cs * r * 1.7, -T * 0.09);
+        vec3 qg = n * 3.4 + vec3(streaming * r * 1.7, -T * 0.09);
         float w1 = novaFbm5(qg * 0.7 + vec3(0.0, T * 0.02, 0.0));
         vec3 qw = qg + (vec3(w1, novaFbm3(qg * 0.7 + 5.0), novaFbm3(qg * 0.7 + 9.0)) - 0.5) * 2.6;
         float dens = novaFbm5(qw * 1.6);
@@ -173,7 +185,7 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         col = mix(col, col * vec3(0.38, 0.22, 0.52), polvo * 0.55);       // crestas más claras
         col = mix(vec3(dot(col, vec3(0.333))), col, 1.25);                                          // que no pierda color
         // hilos finos de gas que se estiran hacia fuera
-        float hilo = pow(ridge(novaFbm3(vec3(cs * 6.0, r * 2.0 - T * 0.25) + qw * 0.4)), 5.0);
+        float hilo = pow(ridge(novaFbm3(vec3(streaming * 6.0, r * 2.0 - T * 0.25) + qw * 0.4)), 5.0);
         col = mix(col, mix(vec3(0.62, 0.95, 1.0), vec3(1.0, 0.55, 0.75), which), hilo * 0.28 * smoothstep(0.1, 0.5, r));
 
         // Asymmetric lobe streams drift with different angular velocities.
@@ -201,7 +213,8 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         // Hot plasma gradually opens into a low-density nebular remnant.
         float remnant = smoothstep(10.0, 28.0, T);
         vec3 nebula = mix(vec3(0.76, 0.18, 0.54), vec3(0.17, 0.69, 0.82), which);
-        col = mix(col, nebula * (0.38 + 0.90 * dens), remnant * 0.67);
+        float nebulaDrift = 0.88 + 0.12 * sin(T * 0.32 + r * 11.0 + azimuth * 2.0);
+        col = mix(col, nebula * (0.38 + 0.90 * dens) * nebulaDrift, remnant * 0.67);
         alpha *= mix(1.0, 0.27 + 0.53 * nube, remnant);        // el borde se deshilacha un poco
         return vec4(col, clamp(alpha, 0.0, 1.0));
 }
@@ -214,9 +227,12 @@ vec4 novaGasVolume(vec2 planar, float seconds) {
     float dt = (2.0 * extent) / 6.0;
     float transmittance = 1.0;
     vec3 radiance = vec3(0.0);
+    float volumePhase = seconds * 0.075;
+    float cp = cos(volumePhase), sp = sin(volumePhase);
     for (int i = 0; i < 6; i++) {
         float z = -extent + (float(i) + 0.5) * dt;
         vec3 p = vec3(planar * 2.8, z * 2.8);
+        p.xy = vec2(cp * p.x - sp * p.y, sp * p.x + cp * p.y);
         float gas = novaNoise3(p + vec3(0.0, seconds * 0.14, -seconds * 0.10));
         float ridges = 1.0 - abs(2.0 * gas - 1.0);
         float density = smoothstep(0.25, 0.78, gas) * (0.55 + 0.45 * ridges);
@@ -240,9 +256,11 @@ vec3 novaMagneticArcs(vec2 q, float seconds, float charge) {
         float span = 0.58 + 0.10 * f;
         float x = p.x / span;
         float height = 0.25 + (1.04 + 0.12 * sin(seconds * 0.6 + f)) * sqrt(max(0.0, 1.0 - x * x));
-        float arc = exp(-abs(p.y - height) / (0.031 + 0.009 * f));
+        float width = (0.031 + 0.009 * f) * (0.87 + 0.16 * sin(seconds * 1.65 + p.x * 2.7 + f));
+        float arc = exp(-abs(p.y - height) / width);
         float ends = 1.0 - smoothstep(0.83, 1.04, abs(x));
-        float shimmer = 0.65 + 0.35 * sin(seconds * (3.0 + f) + p.x * 22.0);
+        float shimmer = 0.65 + 0.35 * sin(seconds * (3.0 + f) + p.x * 22.0
+                                           + 0.38 * sin(seconds * 0.61 + f));
         vec3 tint = mix(vec3(1.0, 0.28, 0.08), vec3(1.0, 0.93, 0.53), 0.5 + 0.5 * sin(f * 2.0));
         radiance += tint * arc * ends * shimmer;
     }
