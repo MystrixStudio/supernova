@@ -32,18 +32,26 @@ final class NovaLighting {
             red = 1.0f;
             green = 0.36f + heat * 0.51f;
             blue = 0.07f + heat * 0.56f;
-            brightness = (float) ((0.12 + 1.10 * charge * charge) * fade);
+            // Pre-ignition light flickers on terrain as the unstable plasma contracts.
+            double instability = EventState.smooth((charge - 0.62) / 0.38);
+            double flicker = 0.5 + 0.5 * Math.sin(charge * 94.0 + 2.0 * Math.sin(charge * 17.0));
+            brightness = (float) ((0.12 + 1.00 * charge * charge + 0.62 * instability * flicker) * fade);
         } else {
             double seconds = blast / 20.0;
             float mix = (float) (0.5 + 0.5 * Math.sin(seconds * 0.45));
-            float flash = (float) Math.exp(-seconds * 5.0);
+            // Three short energy fronts illuminate actual deferred world surfaces.
+            double ignition = pulse(seconds, 0.0, 0.21);
+            double echo = pulse(seconds, 0.62, 0.28);
+            double recoil = pulse(seconds, 1.47, 0.41);
+            float flash = (float) Math.clamp(ignition + 0.42 * echo, 0.0, 1.0);
             red = 0.50f + 0.50f * mix;
             green = 0.92f - 0.40f * mix;
             blue = 1.0f - 0.12f * mix;
             red += (1 - red) * flash;
             green += (1 - green) * flash;
             blue += (1 - blue) * flash;
-            brightness = (float) ((0.80 + 1.65 * Math.exp(-seconds / 1.25)) * fade);
+            brightness = (float) ((0.30 + 0.70 * Math.exp(-seconds / 12.0)
+                    + 2.15 * ignition + 1.15 * echo + 0.65 * recoil) * fade);
         }
         // DirectionalLightData stores the direction traveled by light, opposite the source direction.
         LIGHT.setDirection((float) -state.x(), (float) -state.y(), (float) -state.z());
@@ -52,6 +60,11 @@ final class NovaLighting {
             handle = VeilRenderSystem.renderer().getLightRenderer().addLight(LIGHT);
             LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_WORLD_LIGHT enabled directional=true occlusion=voxel color={} {} {}", red, green, blue);
         }
+    }
+
+    private static double pulse(double t, double center, double width) {
+        double x = (t - center) / width;
+        return Math.exp(-x * x);
     }
 
     static void clear() {
