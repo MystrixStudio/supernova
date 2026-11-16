@@ -64,3 +64,14 @@ La comparación nocturna y la limpieza de la luz se describen en [VALIDACION.md]
 - La vibracion responde al frente de impacto y se puede reducir junto con el destello mediante argumentos JVM: `-Dsupernovaveil.flash=0.5` y `-Dsupernovaveil.shake=0.5` (0 = desactivado, 1 = valor predeterminado).
 - Las ondas actuales son celestes/direccionales y la luz diferida de Veil ilumina el terreno; no se implementa una esfera de colision fisica ni destruccion del mundo.
 - **Sin certificacion AMD/GPU ni build local para esta revision:** ejecutar Gradle/CI y verificar shaders en AMD y NVIDIA antes de fusionar.
+
+## V2.1 experimental — textura cinematografica
+
+- El gradiente procedural `novaNoise3` ahora utiliza interpolacion quintica C2 y hash de gradientes con funciones propias, sin usar los nombres GLSL reservados `noise2` o `noise3`. Las octavas de `novaFbm3` y `novaFbm5` se rotan para reducir rejillas visibles.
+- `novaCellular` evalua ocho vecinos centrados y reduce el jitter: aproximacion rapida que no equivale a Worley exacto.
+- Los brillos del cielo se comprimen mediante hombro suave (soft-clip) y un dithering temporal de amplitud 1/255 ayuda a evitar bandas. El terreno no recibe ese tratamiento.
+- La superficie del nucleo incorpora grietas termicas, tres arcos magneticos animados y relieve de dos muestras; la explosion suma chorros asimetricos y carriles oscuros de polvo violeta.
+- La expansion se transforma en nebulosa residual gradualmente, sin eliminar la textura rosa/turquesa.
+- Las ondas usan productos en lugar de `pow(x,2.0)` con posibles bases negativas para evitar valores indefinidos en algunos compiladores.
+- No existe validacion de imagen o GPU AMD en esta sesion: el shader puede necesitar ajuste de umbrales `smoothstep`, rendimiento y color segun el renderer y driver.
+
