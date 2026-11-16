@@ -125,7 +125,7 @@ vec4 starSurface(vec3 n,float mu){
     return vec4(col, clamp(edge * fadeDisc, 0.0, 1.0));
 }
 vec4 blastSurface(vec3 n,float r,vec2 cs){
- float T=BlastAge;float Expl=clamp(BlastAge/1.5,0.0,1.0);
+ float T=BlastAge;
         // rayas radiales (efecto de zoom, salen del centro)
         float s1 = fbm3(vec3(cs * 9.0, r * 1.4 - T * 0.35));
         float s2 = noise(vec3(cs * 28.0, r * 2.5 - T * 0.6));
@@ -180,63 +180,105 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
 
         // núcleo blanco ardiente
         col += vec3(1.0, 0.98, 1.0) * (exp(-r * 9.0) * 1.1 + exp(-r * 3.0) * 0.15);
-        col = mix(vec3(1.0), col, smoothstep(0.0, 1.0, Expl));
+        // Only the tiny central ignition is near-white. The plasma shell retains its color.
+        float ignition = exp(-max(BlastAge, 0.0) * 2.6);
+        col += vec3(1.0, 0.88, 0.77) * ignition * exp(-r * 11.0) * 0.8;
 
         float alpha = (1.0 - smoothstep(0.985, 1.0, rr)) * mix(0.93, 0.80, smoothstep(0.3, 0.9, r));
         alpha *= 1.0 - 0.45 * smoothstep(0.55, 0.97, r) * (1.0 - nube);        // el borde se deshilacha un poco
         return vec4(col, clamp(alpha, 0.0, 1.0));
 }
+// Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
+// falling on blocks is rendered independently by NovaLighting's Veil directional light.
 void main(){
- vec2 jitter=vec2(sin(Time*57.0)+0.5*sin(Time*91.0),cos(Time*63.0))*Shake*0.002;
- vec2 uv=clamp(texCoord+jitter,vec2(0.001),vec2(0.999));
- vec4 scene=texture(DiffuseSampler0,uv);
- float depth=texture(DiffuseDepthSampler,uv).r;
- vec4 clip=InverseProjection*vec4(uv*2.0-1.0,1.0,1.0);
- vec3 ray=normalize((InverseView*vec4(normalize(clip.xyz/clip.w),0.0)).xyz);
- vec3 D=normalize(StarDirection);
- float ca=dot(ray,D);
- float theta=acos(clamp(ca,-1.0,1.0));
- bool blast=BlastAge>=0.0;
- float collapse=mix(1.0,0.16,pow(Charge,2.3));
- float radius=blast?mix(AngularRadius*0.16, min(1.05,AngularRadius*5.0),1.0-exp(-BlastAge/8.0)):AngularRadius*collapse;
- if(!blast)radius*=1.0+(0.025+Charge*0.05)*sin(Time*(2.0+Charge*27.0));
- vec3 up=abs(D.y)>0.98?vec3(0.0,0.0,1.0):vec3(0.0,1.0,0.0);
- vec3 right=normalize(cross(D,up));up=normalize(cross(right,D));
- vec2 q=vec2(dot(ray,right),dot(ray,up))/max(sin(radius),0.001);
- float r=length(q),angle=atan(q.y,q.x);
- vec3 effect=vec3(0.0);float alpha=0.0;
- if(depth>0.99995&&ca>0.0){
-  if(r<1.0){
-   float mu=sqrt(max(0.0,1.0-r*r));
-   // World-oriented sphere normal preserves the original rolling plasma texture.
-   vec3 n=normalize(right*q.x+up*q.y-D*mu);
-   vec4 surface=blast?blastSurface(n,r,normalize(q+vec2(0.00001))):starSurface(n,mu);
-   effect=surface.rgb;alpha=surface.a;
-  }
-  float outer=max(0.0,r-1.0);
-  float decay=5.5;if(blast)decay=9.0;
-  float halo=exp(-outer*decay)*smoothstep(0.94,1.02,r);
-  float flow=0.5;
-  if(r<1.8)flow=fbm3(vec3(cos(angle)*5.0,sin(angle)*5.0,Time*0.25));
-  float tongues=0.08+0.18*flow+0.07*pow(max(0.0,sin(angle*9.0-Time*1.2)),5.0);
-  float corona=(1.0-smoothstep(tongues*0.35,tongues+0.1,outer))*halo;
-  float filaments=0.0;if(r<1.8)filaments=pow(noise(vec3(q*8.0,Time*0.35)),2.0);
-  vec3 hot=mix(vec3(1.0,0.26,0.025),vec3(1.0,0.8,0.36),exp(-outer*9.0));
-  if(blast)hot=mix(vec3(1.0,0.25,0.52),vec3(0.35,1.0,0.94),flow);
-  scene.rgb+=hot*corona*(0.4+filaments)*EventFade*0.75;
-  float glare=exp(-theta/max(radius*2.0,0.02))*0.055;
-  // A narrow horizontal flare shares the fixed world-space source.
-  float stripe=exp(-abs(dot(ray,up))/max(radius*0.035,0.0001))*exp(-theta/max(radius*3.5,0.02));
-  float flare=0.12;if(blast)flare=exp(-BlastAge/5.0)*0.38;
-  scene.rgb+=hot*(glare+stripe*flare)*EventFade;
- }
- vec3 color=mix(scene.rgb,effect,clamp(alpha*EventFade,0.0,1.0));
- if(blast){
-  float ringRadius=0.035+1.5*(1.0-exp(-BlastAge/7.0));
-  float ring=exp(-pow((theta-ringRadius)/(0.008+BlastAge*0.001),2.0));
-  if(depth>0.99995)color+=mix(vec3(0.3,1.0,0.95),vec3(1.0,0.3,0.6),0.5+0.5*sin(theta*15.0))*ring*exp(-BlastAge/10.0)*EventFade*0.8;
-  float flash=0.52*exp(-BlastAge*10.0)*EventFade;
-  color=mix(color,vec3(1.0,0.96,0.9),flash);
- }
- fragColor=vec4(clamp(color,0.0,1.0),scene.a);
+    vec2 jitter = vec2(sin(Time * 57.0) + 0.5 * sin(Time * 91.0), cos(Time * 63.0)) * Shake * 0.0016;
+    vec2 uv = clamp(texCoord + jitter, vec2(0.001), vec2(0.999));
+    vec4 scene = texture(DiffuseSampler0, uv);
+    float depth = texture(DiffuseDepthSampler, uv).r;
+    vec4 clip = InverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 ray = normalize((InverseView * vec4(normalize(clip.xyz / clip.w), 0.0)).xyz);
+    vec3 D = normalize(StarDirection);
+    float theta = acos(clamp(dot(ray, D), -1.0, 1.0));
+    bool blast = BlastAge >= 0.0;
+
+    // Scale is only the envelope. Independent angular turbulence tears and twists
+    // the outward-moving front instead of drawing a uniformly scaled sphere.
+    float collapse = mix(1.0, 0.14, pow(Charge, 2.4));
+    float growth = 1.0 - exp(-max(BlastAge, 0.0) / 6.4);
+    float maxRadius = min(1.20, AngularRadius * 6.2);
+    float radius = blast ? mix(AngularRadius * 0.14, maxRadius, growth) : AngularRadius * collapse;
+    if (!blast) radius *= 1.0 + (0.022 + Charge * 0.046) * sin(Time * (2.1 + Charge * 26.0));
+
+    vec3 up = abs(D.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 right = normalize(cross(D, up));
+    up = normalize(cross(right, D));
+    vec2 q = vec2(dot(ray, right), dot(ray, up)) / max(sin(radius), 0.001);
+    float r = length(q);
+    float angle = atan(q.y, q.x);
+    vec3 effect = vec3(0.0);
+    float alpha = 0.0;
+
+    if (depth > 0.99995 && dot(ray, D) > 0.0) {
+        float warp = 0.0;
+        if (blast && r < 1.70) {
+            float eddy = noise(vec3(q * 2.7, BlastAge * 0.14));
+            float rays = pow(max(0.0, sin(angle * 13.0 - BlastAge * 1.65)), 8.0);
+            float shear = sin(angle * 7.0 + BlastAge * 0.68) * sin(angle * 4.0 - BlastAge * 1.10);
+            warp = (eddy - 0.48) * 0.31 + rays * 0.13 + shear * 0.055;
+        }
+        float distortedR = r / max(0.64, 1.0 + warp);
+        if (distortedR < 1.0) {
+            float mu = sqrt(max(0.0, 1.0 - distortedR * distortedR));
+            vec3 n = normalize(right * q.x + up * q.y - D * mu);
+            vec4 surface = blast ? blastSurface(n, distortedR, normalize(q + vec2(0.00001))) : starSurface(n, mu);
+            effect = surface.rgb;
+            alpha = surface.a;
+        }
+        float outer = max(0.0, distortedR - 1.0);
+        float halo = exp(-outer * (blast ? 7.0 : 5.5)) * smoothstep(0.92, 1.05, distortedR);
+        float flow = 0.5;
+        if (r < 1.8) flow = fbm3(vec3(cos(angle) * 5.0, sin(angle) * 5.0, Time * 0.25));
+        float fingers = 0.09 + 0.23 * flow + 0.12 * pow(max(0.0, sin(angle * 11.0 - Time * 1.4)), 7.0);
+        float corona = (1.0 - smoothstep(fingers * 0.30, fingers + 0.12, outer)) * halo;
+        float filaments = 0.0;
+        if (r < 1.8) filaments = pow(noise(vec3(q * 8.0, Time * 0.35)), 2.0);
+        vec3 hot = mix(vec3(1.0, 0.26, 0.025), vec3(1.0, 0.8, 0.36), exp(-outer * 9.0));
+        if (blast) hot = mix(vec3(1.0, 0.25, 0.52), vec3(0.35, 1.0, 0.94), flow);
+        scene.rgb += hot * corona * (0.34 + filaments) * EventFade * 0.88;
+
+        // Sky-space lens flare with a narrow horizontal streak, never a global wipe.
+        float glare = exp(-theta / max(radius * 1.7, 0.012)) * 0.064;
+        float stripe = exp(-abs(dot(ray, up)) / max(radius * 0.026, 0.0001))
+                     * exp(-theta / max(radius * 3.2, 0.015));
+        float flare = blast ? exp(-BlastAge / 3.1) * 0.43 : (0.14 + 0.23 * Charge);
+        scene.rgb += hot * (glare + stripe * flare) * EventFade;
+    }
+
+    vec3 color = mix(scene.rgb, effect, clamp(alpha * EventFade, 0.0, 1.0));
+    if (blast && depth > 0.99995) {
+        // Shock fronts originate at the same fixed point in the sky.
+        float front = 0.025 + 1.40 * (1.0 - exp(-BlastAge / 5.5));
+        float width = 0.009 + 0.019 * (1.0 - exp(-BlastAge / 7.0));
+        float first = exp(-pow((theta - front) / width, 2.0));
+        float back = exp(-pow((theta - front * 0.76) / (width * 1.45), 2.0));
+        vec3 frontColor = mix(vec3(0.42, 1.0, 0.93), vec3(1.0, 0.33, 0.59),
+                              0.5 + 0.5 * sin(theta * 14.0 - BlastAge * 0.35));
+        color += (frontColor * first + vec3(0.80, 0.42, 1.0) * back * 0.38)
+                 * exp(-BlastAge / 13.0) * EventFade * 0.75;
+    }
+
+    // Looking at the centre temporarily dazzles the eye; looking elsewhere or
+    // having the centre blocked by terrain leaves the scene readable.
+    vec4 centerClip = InverseProjection * vec4(0.0, 0.0, 1.0, 1.0);
+    vec3 centreRay = normalize((InverseView * vec4(normalize(centerClip.xyz / centerClip.w), 0.0)).xyz);
+    float angleToStar = acos(clamp(dot(centreRay, D), -1.0, 1.0));
+    float looking = 1.0 - smoothstep(max(AngularRadius * 0.10, 0.004),
+                                     max(AngularRadius * 0.80, 0.024), angleToStar);
+    float centreVisible = step(0.99995, texture(DiffuseDepthSampler, vec2(0.5)).r);
+    float preFlash = pow(smoothstep(0.70, 1.0, Charge), 2.0);
+    float flash = blast ? exp(-BlastAge * 11.0) * 0.72 : preFlash * 0.90;
+    float dazzle = clamp(looking * centreVisible * flash * EventFade, 0.0, 0.90);
+    color = mix(color, vec3(1.0, 0.975, 0.94), dazzle);
+
+    fragColor = vec4(clamp(color, 0.0, 1.0), scene.a);
 }
