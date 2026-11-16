@@ -5,6 +5,7 @@ uniform sampler2D DiffuseSampler0;
 uniform sampler2D DiffuseDepthSampler;
 uniform mat4 InverseProjection,InverseView;
 uniform vec3 StarDirection;
+uniform vec3 CameraWorldPosition;
 uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale;
 in vec2 texCoord;
 out vec4 fragColor;
@@ -143,7 +144,9 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
 
         // anillos de color hacia el borde con aberración cromática: turquesa dentro, rosa-rojo fuera
         float edgeN = (novaFbm3(vec3(cs * 5.0, T * 0.15)) - 0.5) * 0.08;
-        float rr = r + edgeN;
+        // Expanding internal waves roll along the shock shell while the overall
+        // boundary remains smooth and asymmetric.
+        float rr = r + edgeN + 0.012 * sin(T * 2.4 - r * 17.0);
         float tealRing = smoothstep(0.78, 0.90, rr) * (1.0 - smoothstep(0.91, 0.945, rr));
         col = mix(col, vec3(0.55, 1.0, 0.93) * (0.85 + 0.3 * streak), tealRing * 0.6);
         float pinkRim = smoothstep(0.945, 0.975, rr);
@@ -180,6 +183,12 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         float lobes = (0.27 * lobeOne + 0.16 * lobeTwo)
                     * smoothstep(0.12, 0.55, r) * (1.0 - smoothstep(0.88, 1.0, r));
         col += mix(pinkV, tealV, which) * lobes * exp(-T / 14.0);
+        float waveFront = 0.16 + 0.64 * (1.0 - exp(-T / 3.3));
+        float deltaFront = (r - waveFront) / 0.11;
+        float plasmaPulse = 0.50 + 0.50 * sin(T * 2.8 - r * 16.0 + streak * 3.0);
+        float ionization = exp(-deltaFront * deltaFront) * exp(-T / 15.0);
+        col += mix(pinkV, tealV, which) * ionization * (0.13 + 0.20 * plasmaPulse);
+        col *= 0.94 + 0.10 * plasmaPulse * smoothstep(0.0, 0.9, T);
 
         // núcleo blanco ardiente
         col += vec3(1.0, 0.98, 1.0) * (exp(-r * 9.0) * 1.1 + exp(-r * 3.0) * 0.15);
@@ -250,10 +259,23 @@ float novaIGN(vec2 p) {
 // Soft angular rays create broad, cloud-like light shafts with no extra render pass.
 // Low-frequency lobes avoid sharp barcode streaks and keep the cost almost constant.
 float novaSoftRays(float angle, float seconds) {
-    float laneA = 0.5 + 0.5 * cos(angle * 9.0 + 0.28 * sin(angle * 3.0 + seconds * 0.13));
-    float laneB = 0.5 + 0.5 * cos(angle * 17.0 - seconds * 0.08 + 0.40 * sin(angle * 5.0));
-    return 0.14 + 0.56 * laneA * laneA * laneA
-                + 0.30 * laneB * laneB * laneB * laneB;
+    float laneA = 0.5 + 0.5 * cos(angle * 9.0 + seconds * 0.15 + 0.30 * sin(angle * 3.0 + seconds * 0.48));
+    float laneB = 0.5 + 0.5 * cos(angle * 17.0 - seconds * 0.37 + 0.44 * sin(angle * 5.0 - seconds * 0.31));
+    float breathing = 0.79 + 0.21 * sin(seconds * 1.85 - angle * 2.0);
+    return (0.14 + 0.56 * laneA * laneA * laneA
+                 + 0.30 * laneB * laneB * laneB * laneB) * breathing;
+}
+
+// Lightweight camera-ray integration through world-anchored atmospheric columns.
+// Density is constant along StarDirection: shafts stay aligned in world space
+// when the camera moves, unlike UV streak overlays.
+float novaWorldShaft(vec3 worldPos, vec3 right, vec3 up, float seconds) {
+    vec2 lane = vec2(dot(worldPos, right), dot(worldPos, up)) * 0.040;
+    float a = 0.5 + 0.5 * sin(lane.x * 1.7 + seconds * 0.31
+                               + 0.55 * sin(lane.y * 0.85));
+    float b = 0.5 + 0.5 * sin(lane.y * 1.4 - seconds * 0.24
+                               + 0.45 * sin(lane.x * 0.70));
+    return smoothstep(0.48, 0.83, 0.60 * a + 0.40 * b);
 }
 
 // Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
@@ -272,7 +294,10 @@ void main(){
     // Scale is only the envelope. Independent angular turbulence tears and twists
     // the outward-moving front instead of drawing a uniformly scaled sphere.
     float collapse = mix(1.0, 0.14, pow(Charge, 2.4));
-    float growth = 1.0 - exp(-max(BlastAge, 0.0) / 6.4);
+    // Accelerate out of ignition with zero initial speed, then settle into
+    // a long deceleration instead of a purely scaled linear shell.
+    float blastSeconds = max(BlastAge, 0.0);
+    float growth = 1.0 - exp(-pow(blastSeconds / 6.2, 1.30));
     float maxRadius = min(1.20, AngularRadius * 6.2);
     float radius = AngularRadius * collapse;
     if (blast) radius = mix(AngularRadius * 0.14, maxRadius, growth);
@@ -294,7 +319,11 @@ void main(){
             float eddy = novaNoise3(vec3(q * 2.7, BlastAge * 0.14));
             float rays = pow(max(0.0, sin(angle * 13.0 - BlastAge * 1.65)), 8.0);
             float shear = sin(angle * 7.0 + BlastAge * 0.68) * sin(angle * 4.0 - BlastAge * 1.10);
-            warp = (eddy - 0.48) * 0.31 + rays * 0.13 + shear * 0.055;
+            float expandingRipple = sin(r * 19.0 - BlastAge * 4.3 + angle * 3.0)
+                                  * exp(-BlastAge / 9.0);
+            float wake = smoothstep(0.0, 0.65, BlastAge);
+            warp = wake * ((eddy - 0.48) * 0.31 + rays * 0.13
+                          + shear * 0.055 + expandingRipple * 0.032);
         }
         float distortedR = r / max(0.64, 1.0 + warp);
         if (distortedR < 1.0) {
@@ -377,6 +406,30 @@ void main(){
                               0.5 + 0.5 * sin(theta * 14.0 - BlastAge * 0.35));
         color += (frontColor * first + vec3(0.80, 0.42, 1.0) * back * 0.38)
                  * exp(-BlastAge / 13.0) * EventFade * 0.75;
+    }
+
+    // Directional shafts IN the world. Stop at scene depth so beams cannot
+    // shine through nearby blocks; only two cheap analytic samples per pixel.
+    // This is a low-cost atmospheric approximation, complementing the actual
+    // directional Veil light on blocks.
+    if (depth < 0.99995 && dot(ray, D) > 0.74 && EventFade > 0.001) {
+        vec4 localHit = InverseProjection * vec4(uv * 2.0 - 1.0,
+                                                  depth * 2.0 - 1.0, 1.0);
+        float hitDistance = length(localHit.xyz / max(abs(localHit.w), 0.0001));
+        float pathLength = min(hitDistance, 96.0);
+        float pathWeight = smoothstep(9.0, 75.0, pathLength);
+        if (pathWeight > 0.001) {
+            vec3 a = CameraWorldPosition + ray * (pathLength * 0.32);
+            vec3 b = CameraWorldPosition + ray * (pathLength * 0.78);
+            float shaftA = novaWorldShaft(a, right, up, Time);
+            float shaftB = novaWorldShaft(b, right, up, Time);
+            float alignment = smoothstep(0.74, 0.98, dot(ray, D));
+            float pulse = 0.80 + 0.20 * sin(Time * 1.85);
+            vec3 atmosphere = vec3(1.0, 0.68, 0.36);
+            if (blast) atmosphere = vec3(0.85, 0.54, 0.96);
+            color += atmosphere * (shaftA + shaftB) * 0.055 * alignment
+                    * pathWeight * pulse * EventFade;
+        }
     }
 
     // Only compress the sky's highlights; keep terrain's lighting untouched.
