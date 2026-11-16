@@ -14,7 +14,7 @@ final class NovaAudio {
  static void stopAll(){for(var t:TRACKS.values())Minecraft.getInstance().getSoundManager().stop(t);TRACKS.clear();}
  private static final class Track extends AbstractTickableSoundInstance {
   private final long event;private final float gain;private int age;
-  Track(String name,long id,boolean loop,float gain){super(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("supernovaveil",name)),name.equals("music")?SoundSource.MUSIC:SoundSource.AMBIENT,RandomSource.create());this.event=id;this.gain=gain;this.looping=loop;this.delay=0;this.relative=true;this.attenuation=SoundInstance.Attenuation.NONE;this.volume=gain;}
+  Track(String name,long id,boolean loop,float gain){super(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("supernovaveil",name)),SoundSource.MASTER,RandomSource.create());this.event=id;this.gain=gain;this.looping=loop;this.delay=0;this.relative=true;this.attenuation=SoundInstance.Attenuation.NONE;this.volume=gain;}
   public void tick(){var s=NovaClient.state;if(s==null||s.id()!=event){stop();return;}age++;this.volume=gain*s.fade(NovaClient.now(0))*Math.min(1,age/8f);}
  }
 }
