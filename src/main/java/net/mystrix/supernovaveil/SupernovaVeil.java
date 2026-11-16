@@ -15,13 +15,34 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 public final class SupernovaVeil implements ModInitializer {
  private static final Map<ResourceKey<Level>,EventState> EVENTS=new HashMap<>();
+ // Poll current player world keys as a fallback for world managers that bypass
+ // Fabric's world-change event or do not enumerate their dynamic levels.
+ private static final Map<UUID,ResourceKey<Level>> PLAYER_DIMENSIONS=new HashMap<>();
  private static int collapseTicks=200,blastTicks=1400;
  public void onInitialize(){
   PayloadTypeRegistry.playS2C().register(NovaPacket.TYPE,NovaPacket.CODEC);
-  ServerLifecycleEvents.SERVER_STOPPED.register(s->EVENTS.clear());
-  ServerPlayConnectionEvents.JOIN.register((h,sender,s)->sync(h.player));
-  ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((p,a,b)->sync(p));
-  ServerTickEvents.END_SERVER_TICK.register(s->{for(var l:s.getAllLevels()){var e=EVENTS.get(l.dimension());if(e!=null&&e.expired(l.getGameTime())){EVENTS.remove(l.dimension());broadcast(l);}else if(e!=null&&s.getTickCount()%100==0)broadcast(l);}});
+  ServerLifecycleEvents.SERVER_STOPPED.register(s->{EVENTS.clear();PLAYER_DIMENSIONS.clear();});
+  ServerPlayConnectionEvents.JOIN.register((h,sender,s)->{PLAYER_DIMENSIONS.put(h.player.getUUID(),h.player.serverLevel().dimension());sync(h.player);});
+  ServerPlayConnectionEvents.DISCONNECT.register((h,s)->PLAYER_DIMENSIONS.remove(h.player.getUUID()));
+  ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((p,a,b)->{PLAYER_DIMENSIONS.put(p.getUUID(),p.serverLevel().dimension());sync(p);});
+  ServerTickEvents.END_SERVER_TICK.register(s->{
+   int tick=s.getTickCount();
+   if(tick%10!=0)return; // Up to 0.5 s transition fallback; no per-tick packets.
+   for(var l:s.getAllLevels()){
+    var e=EVENTS.get(l.dimension());
+    if(e!=null&&e.expired(l.getGameTime())){EVENTS.remove(l.dimension());broadcast(l);}
+   }
+   for(var p:s.getPlayerList().getPlayers()){
+    var level=p.serverLevel();
+    var key=level.dimension();
+    var e=EVENTS.get(key);
+    if(e!=null&&e.expired(level.getGameTime())){EVENTS.remove(key);broadcast(level);}
+    var previous=PLAYER_DIMENSIONS.put(p.getUUID(),key);
+    // A custom world manager may not call AFTER_PLAYER_CHANGE_WORLD.
+    // Re-send only on dimension changes and every five seconds while active.
+    if(!key.equals(previous)||(tick%100==0&&EVENTS.containsKey(key)))sync(p);
+   }
+  });
   CommandRegistrationCallback.EVENT.register((d,a,e)->{
    var root=Commands.literal("supernova").requires(s->s.hasPermission(2)).executes(c->create(c.getSource(),7,false));
    for(String name:new String[]{"estrella","crear"})root.then(Commands.literal(name).executes(c->create(c.getSource(),7,false)).then(Commands.argument("grados",FloatArgumentType.floatArg(1,30)).executes(c->create(c.getSource(),FloatArgumentType.getFloat(c,"grados"),false))));
