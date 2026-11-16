@@ -55,7 +55,12 @@ final class NovaLighting {
                     + 2.15 * ignition + 1.15 * echo + 0.65 * recoil + 0.22 * afterFront) * fade);
         }
         // Strengthen the actual world-surface response without adding extra lights.
-        brightness = Math.min(6.0f, brightness * 1.23f);
+        // Two smooth waves share the same event clock as the animated sky shafts.
+        // The light travels from StarDirection across real Veil-lit surfaces.
+        double eventSeconds = state.age(now) / 20.0;
+        float livingPulse = (float) (1.0 + 0.10 * Math.sin(eventSeconds * 1.85)
+                                     + 0.045 * Math.sin(eventSeconds * 3.7));
+        brightness = Math.min(6.0f, brightness * 1.23f * livingPulse);
         // DirectionalLightData stores the direction traveled by light, opposite the source direction.
         LIGHT.setDirection((float) -state.x(), (float) -state.y(), (float) -state.z());
         LIGHT.setColor(red, green, blue).setBrightness(brightness);
