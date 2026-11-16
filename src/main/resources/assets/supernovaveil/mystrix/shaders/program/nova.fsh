@@ -247,6 +247,15 @@ float novaIGN(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
+// Soft angular rays create broad, cloud-like light shafts with no extra render pass.
+// Low-frequency lobes avoid sharp barcode streaks and keep the cost almost constant.
+float novaSoftRays(float angle, float seconds) {
+    float laneA = 0.5 + 0.5 * cos(angle * 9.0 + 0.28 * sin(angle * 3.0 + seconds * 0.13));
+    float laneB = 0.5 + 0.5 * cos(angle * 17.0 - seconds * 0.08 + 0.40 * sin(angle * 5.0));
+    return 0.14 + 0.56 * laneA * laneA * laneA
+                + 0.30 * laneB * laneB * laneB * laneB;
+}
+
 // Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
 // falling on blocks is rendered independently by NovaLighting's Veil directional light.
 void main(){
@@ -329,6 +338,27 @@ void main(){
     }
 
     vec3 color = mix(scene.rgb, effect, clamp(alpha * EventFade, 0.0, 1.0));
+
+    // Apply the central glow AFTER the surface blend. Applying it to scene.rgb
+    // earlier made the opaque plasma overwrite its own illumination.
+    if (depth > 0.99995 && dot(ray, D) > 0.0 && theta < 1.50) {
+        float reach = min(0.90, max(AngularRadius * 4.4, 0.22));
+        float coreRadius = max(AngularRadius * 0.42, 0.04);
+        vec3 rayColor = vec3(1.0, 0.87, 0.67);
+        if (blast) {
+            reach = min(0.98, max(AngularRadius * 7.0, 0.35));
+            coreRadius = max(AngularRadius * 0.78, 0.075);
+            rayColor = vec3(0.97, 0.88, 1.0);
+        }
+        float xCore = theta / coreRadius;
+        float luminousCore = exp(-xCore * xCore);
+        float broadBloom = exp(-theta / max(coreRadius * 2.6, 0.10));
+        float shaftFade = (1.0 - smoothstep(0.75, 1.50, theta))
+                        * exp(-theta / reach);
+        float softShafts = novaSoftRays(angle, Time);
+        color += rayColor * (1.16 * luminousCore + 0.40 * broadBloom
+                          + 0.80 * shaftFade * softShafts) * EventFade;
+    }
     if (!blast && depth > 0.99995 && r < 2.25)
         color += novaMagneticArcs(q, Time, Charge) * EventFade;
     if (blast && depth > 0.99995) {
@@ -353,18 +383,28 @@ void main(){
     vec4 centerClip = InverseProjection * vec4(0.0, 0.0, 1.0, 1.0);
     vec3 centreRay = normalize((InverseView * vec4(normalize(centerClip.xyz / centerClip.w), 0.0)).xyz);
     float angleToStar = acos(clamp(dot(centreRay, D), -1.0, 1.0));
-    float looking = 1.0 - smoothstep(max(AngularRadius * 0.10, 0.004),
-                                     max(AngularRadius * 0.80, 0.024), angleToStar);
+    float looking = 1.0 - smoothstep(max(AngularRadius * 0.18, 0.018),
+                                     max(AngularRadius * 1.75, 0.16), angleToStar);
     vec2 sourceUV = vec2(StarScreenX, StarScreenY);
     float onScreen = step(0.0, sourceUV.x) * step(sourceUV.x, 1.0)
                    * step(0.0, sourceUV.y) * step(sourceUV.y, 1.0);
-    float centreVisible = onScreen * step(0.99995,
-                            texture(DiffuseDepthSampler, clamp(sourceUV, vec2(0.001), vec2(0.999))).r);
-    float preFlash = pow(smoothstep(0.70, 1.0, Charge), 2.0);
-    float flash = preFlash * 0.90;
-    if (blast) flash = exp(-BlastAge * 11.0) * 0.72;
-    float dazzle = clamp(looking * centreVisible * flash * EventFade * FlashScale, 0.0, 0.90);
-    color = mix(color, vec3(1.0, 0.975, 0.94), dazzle);
+    float dazzle = 0.0;
+    if (looking > 0.0 && onScreen > 0.5) {
+        // Clouds near the exact projected centre must not cancel the effect
+        // while the player can still see the luminous source at the crosshair.
+        float sourceSky = step(0.99995,
+                   texture(DiffuseDepthSampler, clamp(sourceUV, vec2(0.001), vec2(0.999))).r);
+        float crosshairSky = step(0.99995,
+                   texture(DiffuseDepthSampler, vec2(0.5, 0.5)).r);
+        float sourceVisible = max(sourceSky, crosshairSky * looking);
+        // The old exponential vanished almost instantly after detonation:
+        // this is a stare-only glare for the FULL lifetime of the supernova.
+        float sourceIntensity = 0.83 + 0.16 * Charge;
+        if (blast) sourceIntensity = 1.0;
+        dazzle = clamp(pow(looking, 1.30) * sourceVisible
+                      * sourceIntensity * EventFade * FlashScale, 0.0, 0.98);
+    }
+    color = mix(color, vec3(1.0, 0.98, 0.96), dazzle);
 
     // One-LSB animated dither reduces banding in smooth halos on LDR targets.
     if (depth > 0.99995)
