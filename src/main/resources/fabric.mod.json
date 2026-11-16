@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "supernovaveil",
+  "version": "${version}",
+  "name": "MYSTRIX Supernova Veil",
+  "description": "Supernova independiente en el cielo con Veil, plasma original, colapso, explosion, musica y shake.",
+  "authors": [
+    "MYSTRIX",
+    "Recursos originales: DarkPlayer y colaboradores"
+  ],
+  "license": "CC-BY-NC-SA-4.0",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "net.mystrix.supernovaveil.SupernovaVeil"
+    ],
+    "client": [
+      "net.mystrix.supernovaveil.client.NovaClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "veil": ">=4.5.0+mystrix.1"
+  }
+}

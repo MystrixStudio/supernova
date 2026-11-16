@@ -1,0 +1,8 @@
+.gradle/
+build/
+run/
+*.log
+*.exit
+run-*/
+/artifact-audit.json
+/lighting-comparison.json

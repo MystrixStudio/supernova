@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.ogg binary
+*.png binary
+libs/sources/*.diff -whitespace

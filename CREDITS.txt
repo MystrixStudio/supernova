@@ -1,0 +1,8 @@
+MYSTRIX Supernova Veil 1.1.0
+
+Adaptacion independiente para Fabric 1.21.1.
+Shader de plasma, paleta rosa/turquesa y sonidos colapso.ogg, idle_hum.ogg, music.ogg recuperados de DEDsafio4RuletaFanProjectFabric 1.2.0.
+Autor original: DarkPlayer y colaboradores; creditos del paquete: Eufonia Studios, NavithLabs y la Comunidad. Se conserva licencia CC BY-NC-SA 4.0.
+Cambios: renderer angular Veil sin sky propio, comandos/red independientes, nuevas curvas de compresion y expansion, corona, onda, gestion de audio, shake, iluminacion direccional del mundo y limpieza.
+Explosion: archivo aportado por el usuario dragon-studio-nuclear-explosion-386181.mp3 de DRAGON-STUDIO, convertido a Ogg Vorbis. La atribucion del archivo no acredita permisos adicionales de redistribucion publica.
+Veil: FoundryMC y colaboradores, fork MYSTRIX 4.5.0+mystrix.1. LGPLv3, biblioteca sin modificar; fuentes upstream https://github.com/FoundryMC/Veil. Se incluyen el sources.jar de este fork y MYSTRIX_PATCH.diff en libs/sources.

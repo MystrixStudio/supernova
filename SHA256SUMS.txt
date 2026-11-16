@@ -1,0 +1,4 @@
+b84941731b80f18345ac6cec66698ed965537f18c3340b176417c3cf0d20fbae  dist/supernovaveil-fabric-1.21.1-1.1.0-client.jar
+eb6b3b6b5eddf0c2ad00a306c5a6bcfecd7d883d0103d635d5c020cdcb0ca8b6  dist/supernovaveil-fabric-1.21.1-1.1.0-server.jar
+a61a10f730ab8aa45ff42486ee65699e6e51c28a0c168deb161e7d4029473aa3  dist/fabric-api-0.116.15+1.21.1.jar
+d7b4e95e3269fef676e8063cac26a080481cf7256b3f6f550592320d56da4020  libs/veil-fabric-1.21.1-4.5.0+mystrix.1.jar

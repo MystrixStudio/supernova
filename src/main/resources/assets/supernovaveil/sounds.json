@@ -1,0 +1,38 @@
+{
+  "colapso": {
+    "sounds": [
+      {
+        "name": "supernovaveil:colapso",
+        "stream": true
+      }
+    ],
+    "subtitle": "subtitles.supernovaveil.colapso"
+  },
+  "idle_hum": {
+    "sounds": [
+      {
+        "name": "supernovaveil:idle_hum",
+        "stream": true
+      }
+    ],
+    "subtitle": "subtitles.supernovaveil.idle_hum"
+  },
+  "music": {
+    "sounds": [
+      {
+        "name": "supernovaveil:music",
+        "stream": true
+      }
+    ],
+    "subtitle": "subtitles.supernovaveil.music"
+  },
+  "explosion": {
+    "sounds": [
+      {
+        "name": "supernovaveil:explosion",
+        "stream": true
+      }
+    ],
+    "subtitle": "subtitles.supernovaveil.explosion"
+  }
+}

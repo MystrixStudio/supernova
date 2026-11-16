@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "results": [
+    {
+      "side": "client",
+      "classes": 9,
+      "sha256": "b84941731b80f18345ac6cec66698ed965537f18c3340b176417c3cf0d20fbae"
+    },
+    {
+      "side": "server",
+      "classes": 3,
+      "sha256": "eb6b3b6b5eddf0c2ad00a306c5a6bcfecd7d883d0103d635d5c020cdcb0ca8b6"
+    }
+  ]
+}

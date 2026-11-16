@@ -1,0 +1,9 @@
+{
+  "stages": [
+    {
+      "type": "veil:blit",
+      "shader": "supernovaveil:nova",
+      "in": "minecraft:main"
+    }
+  ]
+}
