@@ -35,7 +35,7 @@ final class NovaLighting {
             // Pre-ignition light flickers on terrain as the unstable plasma contracts.
             double instability = EventState.smooth((charge - 0.62) / 0.38);
             double flicker = 0.5 + 0.5 * Math.sin(charge * 94.0 + 2.0 * Math.sin(charge * 17.0));
-            brightness = (float) ((0.12 + 1.00 * charge * charge + 0.62 * instability * flicker) * fade);
+            brightness = (float) ((0.19 + 1.10 * charge * charge + 0.65 * instability * flicker) * fade);
         } else {
             double seconds = blast / 20.0;
             float mix = (float) (0.5 + 0.5 * Math.sin(seconds * 0.45));
@@ -54,6 +54,8 @@ final class NovaLighting {
             brightness = (float) ((0.30 + 0.70 * Math.exp(-seconds / 12.0)
                     + 2.15 * ignition + 1.15 * echo + 0.65 * recoil + 0.22 * afterFront) * fade);
         }
+        // Strengthen the actual world-surface response without adding extra lights.
+        brightness = Math.min(6.0f, brightness * 1.23f);
         // DirectionalLightData stores the direction traveled by light, opposite the source direction.
         LIGHT.setDirection((float) -state.x(), (float) -state.y(), (float) -state.z());
         LIGHT.setColor(red, green, blue).setBrightness(brightness);
