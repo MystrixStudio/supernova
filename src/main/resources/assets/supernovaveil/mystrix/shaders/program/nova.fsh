@@ -356,8 +356,12 @@ void main(){
         float shaftFade = (1.0 - smoothstep(0.75, 1.50, theta))
                         * exp(-theta / reach);
         float softShafts = novaSoftRays(angle, Time);
-        color += rayColor * (1.16 * luminousCore + 0.40 * broadBloom
-                          + 0.80 * shaftFade * softShafts) * EventFade;
+        // Fade the long shafts gently at the frame edges instead of ending
+        // as a hard bright line when the star moves partly outside the view.
+        float edgeDistance = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        float beamEdge = smoothstep(0.0, 0.085, edgeDistance);
+        color += rayColor * (0.96 * luminousCore + 0.30 * broadBloom
+                          + 0.66 * shaftFade * softShafts * beamEdge) * EventFade;
     }
     if (!blast && depth > 0.99995 && r < 2.25)
         color += novaMagneticArcs(q, Time, Charge) * EventFade;
@@ -404,7 +408,19 @@ void main(){
         dazzle = clamp(pow(looking, 1.30) * sourceVisible
                       * sourceIntensity * EventFade * FlashScale, 0.0, 0.98);
     }
-    color = mix(color, vec3(1.0, 0.98, 0.96), dazzle);
+    // Never use dazzle as a fullscreen white interpolation: that erased the
+    // world, clouds and the star texture even when the player was only looking
+    // near the source. The strong part is a LOCAL glare centered on the star.
+    vec2 screenSize = vec2(textureSize(DiffuseSampler0, 0));
+    vec2 glareDelta = uv - sourceUV;
+    glareDelta.x *= screenSize.x / max(screenSize.y, 1.0);
+    float gazeRadius = max(AngularRadius * 0.90, 0.095);
+    if (blast) gazeRadius = max(AngularRadius * 1.15, 0.14);
+    float localGlare = exp(-dot(glareDelta, glareDelta) / (gazeRadius * gazeRadius));
+    // At maximum gaze, only ~5% of the whole frame brightens; most of the
+    // exposure remains confined around the celestial body.
+    float whiteOverlay = clamp(dazzle * (0.045 + 0.48 * localGlare), 0.0, 0.52);
+    color = mix(color, vec3(1.0, 0.98, 0.96), whiteOverlay);
 
     // One-LSB animated dither reduces banding in smooth halos on LDR targets.
     if (depth > 0.99995)
