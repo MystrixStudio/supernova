@@ -23,6 +23,8 @@ final class NovaWorldEffects {
     private static final ParticleOptions AMBER = new DustParticleOptions(new Vector3f(1.0f, 0.58f, 0.17f), 1.0f);
     private static final ParticleOptions VIOLET = new DustParticleOptions(new Vector3f(0.62f, 0.33f, 0.91f), 1.2f);
     private static final double TAU = Math.PI * 2.0;
+    // 0=disabled, 1=half density, 2=full. Each client can choose a GPU budget.
+    private static final int QUALITY = Math.clamp(Integer.getInteger("supernovaveil.worldParticles", 2), 0, 2);
 
     private static long eventId = Long.MIN_VALUE;
     private static int ticks;
@@ -47,6 +49,7 @@ final class NovaWorldEffects {
             setDirection(event.x(), event.y(), event.z());
         }
         ticks++;
+        if (QUALITY == 0 || (QUALITY == 1 && (ticks & 1) == 0)) return;
 
         double now = NovaClient.now(0.0f);
         double blast = event.blastAge(now);
@@ -130,10 +133,10 @@ final class NovaWorldEffects {
                                  double seconds, double strength, boolean warming) {
         // Helical ribbons are built from ordinary particles in world-space.
         // 3 short points per call, instead of persistent entities or tessellation.
-        double phase = seconds * 2.2 + (ticks % 19) * 0.11;
+        double phase = seconds * 2.2 + 0.35 * Math.sin(seconds * 0.8);
         double lane = 3.6 + 1.2 * Math.sin(seconds * 0.83);
         double along = 9.0 + 5.0 * (0.5 + 0.5 * Math.sin(seconds * 0.55));
-        ParticleOptions tint = warming ? AMBER : ((ticks & 1) == 0 ? PINK : TEAL);
+        ParticleOptions tint = warming ? AMBER : (((ticks / 2) & 1) == 0 ? PINK : TEAL);
         for (int i = 0; i < 3; i++) {
             double angle = phase + i * 0.21;
             double depth = along + i * 1.1;
