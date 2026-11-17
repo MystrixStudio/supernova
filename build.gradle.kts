@@ -5,7 +5,22 @@ base { archivesName = "supernovaveil-fabric-1.21.1" }
 loom {
  splitEnvironmentSourceSets()
  mods { register("supernovaveil") { sourceSet(sourceSets.main.get()); sourceSet(sourceSets.getByName("client")) } }
- runs { named("client") { runDir("run-lighting"); programArgs("--username", "Supernova_Test", "--width", "1280", "--height", "720"); if(providers.gradleProperty("novaAudit").isPresent) { vmArg("-Dsupernovaveil.audit=true"); programArgs("--quickPlaySingleplayer", "Supernova-Pruebas") } } }
+ runs {
+  named("client") {
+   runDir("run-lighting")
+   programArgs("--username", "Supernova_Test", "--width", "1280", "--height", "720")
+   // A bare -PnovaAudit enables the capture audit; -PnovaAudit=false must not.
+   val audit = providers.gradleProperty("novaAudit")
+   if (audit.isPresent && !audit.get().equals("false", ignoreCase = true)) {
+    vmArg("-Dsupernovaveil.audit=true")
+    programArgs("--quickPlaySingleplayer", "Supernova-Pruebas")
+   }
+   // Lightweight diagnostic only; unlike the audit it never captures screenshots.
+   if (providers.gradleProperty("novaTraceFrames").map { it.toBoolean() }.getOrElse(false)) {
+    vmArg("-Dsupernovaveil.traceFrames=true")
+   }
+  }
+ }
 }
 dependencies {
  runtimeOnly(fileTree("libs/dev") { include("*.jar") })
