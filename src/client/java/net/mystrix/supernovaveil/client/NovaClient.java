@@ -30,7 +30,7 @@ public final class NovaClient implements ClientModInitializer {
  public void onInitializeClient(){
   ClientPlayNetworking.registerGlobalReceiver(NovaPacket.TYPE,(p,c)->c.client().execute(()->apply(p)));
   ClientPlayConnectionEvents.DISCONNECT.register((h,c)->clear());
-  ClientTickEvents.END_CLIENT_TICK.register(mc->{if(mc.level==null){if(state!=null)clear();return;}if(mc.isPaused())return;localTicks++;if(state!=null&&eventWorld!=mc.level){clear();return;}tickSounds();NovaAudit.tick(mc);});
+  ClientTickEvents.END_CLIENT_TICK.register(mc->{if(mc.level==null){if(state!=null)clear();return;}if(mc.isPaused())return;localTicks++;if(state!=null&&eventWorld!=mc.level){clear();return;}tickSounds();NovaWorldEffects.tick(mc);NovaAudit.tick(mc);});
   WorldRenderEvents.START.register(ctx->NovaLighting.update(ctx.tickCounter().getGameTimeDeltaPartialTick(false)));
   // Execute Veil composition at the final Fabric world-render hook, after custom skies.
   WorldRenderEvents.END.register(NovaClient::render);
@@ -59,7 +59,7 @@ public final class NovaClient implements ClientModInitializer {
  }
  private static void ensureShake(){if(shake==null){shake=new NovaShake();VeilRenderSystem.renderer().getScreenShakeManager().addScreenShake(shake);}}
  public static boolean activeIn(ClientLevel world){return state!=null&&world!=null&&eventWorld==world;}
- public static void clear(){state=null;eventWorld=null;shaderReported=false;NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
+ public static void clear(){state=null;eventWorld=null;shaderReported=false;NovaWorldEffects.reset();NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
  private static void render(WorldRenderContext ctx){
   if(!activeIn(ctx.world()))return;
   var renderer=VeilRenderSystem.renderer();var shader=renderer.getShaderManager().getShader(ID);var pipeline=renderer.getPostProcessingManager().getPipeline(ID);
