@@ -1,0 +1,62 @@
+{
+  "render_style": "veil:cube",
+  "should_collide": true,
+  "face_velocity": true,
+  "velocity_stretch_factor": 0.33,
+  "additive": true,
+  "modules": [
+    {
+      "module": "veil:gravity",
+      "strength": 11
+    },
+    {
+      "module": "veil:drag",
+      "strength": 0.994
+    },
+    {
+      "module": "veil:die_on_collision"
+    },
+    {
+      "module": "veil:lightmap",
+      "fullbright": true
+    },
+    {
+      "module": "veil:color",
+      "gradient": {
+        "rgb_points": [
+          {
+            "percent": 0,
+            "color": "0xFF58BF"
+          },
+          {
+            "percent": 0.52,
+            "color": "0x55F5E8"
+          },
+          {
+            "percent": 1,
+            "color": "0xA67BFF"
+          }
+        ],
+        "alpha_points": [
+          {
+            "percent": 0,
+            "alpha": 0.98
+          },
+          {
+            "percent": 0.72,
+            "alpha": 0.88
+          },
+          {
+            "percent": 1,
+            "alpha": 0
+          }
+        ]
+      },
+      "interpolant": "q.agePercent"
+    },
+    {
+      "module": "veil:size",
+      "size": "0.12 + 0.11 * (1.0 - q.agePercent)"
+    }
+  ]
+}
