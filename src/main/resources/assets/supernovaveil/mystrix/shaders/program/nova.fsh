@@ -355,8 +355,10 @@ void main(){
                          * CameraFxStrength * EventFade;
         }
     }
-    vec2 jitter = vec2(sin(Time * 57.0) + 0.5 * sin(Time * 91.0),
-                        cos(Time * 63.0)) * Shake * 0.0016;
+    // Slow, band-limited camera vibration; the former 57/91 rad/s movement
+    // aliased heavily when blast rendering dropped to ~25 FPS.
+    vec2 jitter = vec2(sin(Time * 16.5) + 0.45 * sin(Time * 23.0),
+                        cos(Time * 18.2)) * Shake * 0.0010;
     // Distort sampled world and its matching depth/rays together so the sky
     // appears anchored while the camera lens briefly refracts the whole scene.
     vec2 lensWarp = lensDirection * (0.0025 * lensRing + 0.0004 * lensImpact);
@@ -381,8 +383,12 @@ void main(){
     float nearest=-2.0;
     for(int i=0;i<16;i++){
         if(i>=StarCount)break;
+        float visibility=StarPhase[i].w;
+        if(visibility<=0.001)continue;
         float facing=dot(ray,StarDirRadius[i].xyz);
-        if(facing>StarProjection[i].z&&facing>nearest){nearest=facing;selected=i;}
+        // A new, nearly transparent star must not abruptly hide an established one.
+        float priority=facing+0.16*visibility;
+        if(facing>StarProjection[i].z&&priority>nearest){nearest=priority;selected=i;}
     }
     if(selected>=0){
         vec4 phase=StarPhase[selected];
