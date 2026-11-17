@@ -26,6 +26,7 @@ public final class NovaClient implements ClientModInitializer {
  private static final Vector4f SOURCE_CLIP=new Vector4f();
  private static final float FLASH_SCALE=setting("supernovaveil.flash",1.0f);
  private static final float SHAKE_SCALE=setting("supernovaveil.shake",1.0f);
+ private static final float WORLD_FX_STRENGTH=setting("supernovaveil.worldShader",1.0f);
  private static float setting(String property,float fallback){try{return Math.clamp(Float.parseFloat(System.getProperty(property,Float.toString(fallback))),0.0f,1.0f);}catch(NumberFormatException e){return fallback;}}
  public void onInitializeClient(){
   ClientPlayNetworking.registerGlobalReceiver(NovaPacket.TYPE,(p,c)->c.client().execute(()->apply(p)));
@@ -64,7 +65,7 @@ public final class NovaClient implements ClientModInitializer {
   if(!activeIn(ctx.world()))return;
   var renderer=VeilRenderSystem.renderer();var shader=renderer.getShaderManager().getShader(ID);var pipeline=renderer.getPostProcessingManager().getPipeline(ID);
   if(shader==null||pipeline==null||!shader.isValid())return;
-  if(!shaderReported){for(String u:new String[]{"InverseProjection","InverseView","StarDirection","CameraWorldPosition","Time","Charge","BlastAge","EventFade","AngularRadius","Shake","StarScreenX","StarScreenY","FlashScale"})if(!shader.hasUniform(u)){LoggerFactory.getLogger("supernovaveil").error("Missing supernova uniform {}",u);return;}shaderReported=true;LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY valid=true");}
+  if(!shaderReported){for(String u:new String[]{"InverseProjection","InverseView","StarDirection","CameraWorldPosition","Time","Charge","BlastAge","EventFade","AngularRadius","Shake","StarScreenX","StarScreenY","FlashScale","WorldFxStrength"})if(!shader.hasUniform(u)){LoggerFactory.getLogger("supernovaveil").error("Missing supernova uniform {}",u);return;}shaderReported=true;LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY valid=true");}
   float partial=ctx.tickCounter().getGameTimeDeltaPartialTick(false);double t=now(partial),c=state.countdown(t),b=state.blastAge(t);
   SOURCE_CLIP.set((float)state.x(),(float)state.y(),(float)state.z(),0.0f).mul(ctx.positionMatrix()).mul(ctx.projectionMatrix());
   float sourceX=-2.0f,sourceY=-2.0f;
@@ -72,6 +73,7 @@ public final class NovaClient implements ClientModInitializer {
   shader.getUniform("StarScreenX").setFloat(sourceX);
   shader.getUniform("StarScreenY").setFloat(sourceY);
   shader.getUniform("FlashScale").setFloat(FLASH_SCALE);
+  shader.getUniform("WorldFxStrength").setFloat(WORLD_FX_STRENGTH);
   shader.getUniform("InverseProjection").setMatrix(INV_PROJ.set(ctx.projectionMatrix()).invert());
   shader.getUniform("InverseView").setMatrix(INV_VIEW.set(ctx.positionMatrix()).invert());
   shader.getUniform("StarDirection").setVector((float)state.x(),(float)state.y(),(float)state.z());
