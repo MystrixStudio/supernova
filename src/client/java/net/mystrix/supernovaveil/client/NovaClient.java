@@ -109,11 +109,11 @@ public final class NovaClient implements ClientModInitializer {
   if(Double.isNaN(visualClock)||visualClockNanos==0L){visualClock=target;}
   else if(!Minecraft.getInstance().isPaused()){
    double elapsedTicks=Math.clamp((nanos-visualClockNanos)/50_000_000.0,0.0,3.0);
-   visualClock+=elapsedTicks;
    double drift=target-visualClock;
-   // A genuine discontinuity must not leave the animation desynchronized.
+   // Frame-rate-independent phase lock: speed up or slow down slightly to resync.
+   // Never run the visual clock backwards during ordinary heartbeat corrections.
    if(Math.abs(drift)>20.0)visualClock=target;
-   else visualClock+=Math.clamp(drift*0.13,-0.15,0.15);
+   else visualClock+=elapsedTicks*Math.clamp(1.0+drift*0.10,0.75,1.25);
   }
   visualClockNanos=nanos;
   return visualClock;
