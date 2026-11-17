@@ -5,7 +5,22 @@ base { archivesName = "supernovaveil-fabric-1.21.1" }
 loom {
  splitEnvironmentSourceSets()
  mods { register("supernovaveil") { sourceSet(sourceSets.main.get()); sourceSet(sourceSets.getByName("client")) } }
- runs { named("client") { runDir("run-lighting"); programArgs("--username", "Supernova_Test", "--width", "1280", "--height", "720"); if(providers.gradleProperty("novaAudit").isPresent) { vmArg("-Dsupernovaveil.audit=true"); programArgs("--quickPlaySingleplayer", "Supernova-Pruebas") } } }
+ runs {
+  named("client") {
+   runDir("run-lighting")
+   programArgs("--username", "Supernova_Test", "--width", "1280", "--height", "720")
+   // A bare -PnovaAudit enables the capture audit; -PnovaAudit=false must not.
+   val audit = providers.gradleProperty("novaAudit")
+   if (audit.isPresent && !audit.get().equals("false", ignoreCase = true)) {
+    vmArg("-Dsupernovaveil.audit=true")
+    programArgs("--quickPlaySingleplayer", "Supernova-Pruebas")
+   }
+   // Lightweight diagnostic only; unlike the audit it never captures screenshots.
+   if (providers.gradleProperty("novaTraceFrames").map { it.toBoolean() }.getOrElse(false)) {
+    vmArg("-Dsupernovaveil.traceFrames=true")
+   }
+  }
+ }
 }
 dependencies {
  runtimeOnly(fileTree("libs/dev") { include("*.jar") })
@@ -15,7 +30,18 @@ dependencies {
  modImplementation("net.fabricmc:fabric-loader:${property("loader_version")}")
  modImplementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
 }
-tasks.processResources { inputs.property("version", project.version); filesMatching("fabric.mod.json") { expand("version" to project.version) } }
+// Quasar rain was removed from the mod. Keep obsolete pack resources out of
+// dev-run processed resources and every distribution JAR, even after incremental builds.
+val obsoleteQuasarResources = arrayOf(
+ "assets/supernovaveil/quasar/**",
+ "assets/supernovaveil/mystrix/quasar/**"
+)
+tasks.processResources {
+ inputs.property("version", project.version)
+ filesMatching("fabric.mod.json") { expand("version" to project.version) }
+ exclude(*obsoleteQuasarResources)
+}
+
 tasks.withType<JavaCompile>().configureEach { options.release = 21; options.encoding = "UTF-8" }
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21; withSourcesJar() }
 tasks.withType<JavaExec>().configureEach { javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }) }
@@ -63,4 +89,8 @@ val serverJar by tasks.registering(Jar::class) {
 }
 tasks.named("assemble") { dependsOn(clientJar, serverJar) }
 
-tasks.withType<Jar>().configureEach { duplicatesStrategy = DuplicatesStrategy.EXCLUDE; from("LICENSE-ORIGINAL.txt", "CREDITS.txt") }
+tasks.withType<Jar>().configureEach {
+ duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+ exclude(*obsoleteQuasarResources)
+ from("LICENSE-ORIGINAL.txt", "CREDITS.txt")
+}

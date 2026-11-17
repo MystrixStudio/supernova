@@ -1,0 +1,58 @@
+name: Supernova Fabric build
+on:
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Java 25 for Gradle 9.5
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build Fabric 1.21.1 client and server
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon clean build
+      # Artifact storage quotas are independent of compile success.
+      - name: Upload client and server JARs
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: supernovaveil-fabric-1.21.1
+          path: |
+            build/libs/*-client.jar
+            build/libs/*-server.jar
+          if-no-files-found: error
+
+      # GitHub Actions storage quota may block upload-artifact. Releases use a separate asset store.
+      # Only publish our own experimental PR #1, never an untrusted fork PR.
+      - name: Publish preview client and server JARs as a pre-release
+        if: ${{ github.event.pull_request.number == 1 && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          shopt -s nullglob
+          clients=(build/libs/*-client.jar)
+          servers=(build/libs/*-server.jar)
+          if [ "${#clients[@]}" -ne 1 ] || [ "${#servers[@]}" -ne 1 ]; then
+            echo "Expected exactly one client JAR and one server JAR"
+            ls -lh build/libs/
+            exit 1
+          fi
+          tag="supernova-v2.1-preview-${SOURCE_SHA:0:8}"
+          gh release create "$tag" "${clients[0]}" "${servers[0]}" \
+            --target "$SOURCE_SHA" \
+            --title "MYSTRIX Supernova V2.1 experimental (${SOURCE_SHA:0:8})" \
+            --notes "Version de prueba del pull request #1: shader cinematografico, arcos magneticos, fracturas, detonacion asimetrica y nebulosa residual. No validada todavia en GPU AMD/NVIDIA." \
+            --prerelease
