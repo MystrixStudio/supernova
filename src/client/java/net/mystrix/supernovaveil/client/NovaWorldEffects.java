@@ -73,7 +73,7 @@ final class NovaWorldEffects {
         z = Math.floorDiv(z, 11) * 11 + 5;
         // A client cannot query arbitrary, unrendered chunks cheaply.
         if (!mc.level.hasChunk(x >> 4, z >> 4)) return;
-        int top = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        int top = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
         if (top <= mc.level.getMinBuildHeight() + 1) return;
 
         // Avoid sprinkling from the tops of distant mountains or far above
