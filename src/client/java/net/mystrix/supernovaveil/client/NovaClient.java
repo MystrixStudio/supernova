@@ -26,12 +26,12 @@ public final class NovaClient implements ClientModInitializer {
  private static final Vector4f SOURCE_CLIP=new Vector4f();
  private static final float FLASH_SCALE=setting("supernovaveil.flash",1.0f);
  private static final float SHAKE_SCALE=setting("supernovaveil.shake",1.0f);
- private static final float WORLD_FX_STRENGTH=setting("supernovaveil.worldShader",1.0f);
+ private static final float CAMERA_FX_STRENGTH=setting("supernovaveil.cameraFx",1.0f);
  private static float setting(String property,float fallback){try{return Math.clamp(Float.parseFloat(System.getProperty(property,Float.toString(fallback))),0.0f,1.0f);}catch(NumberFormatException e){return fallback;}}
  public void onInitializeClient(){
   ClientPlayNetworking.registerGlobalReceiver(NovaPacket.TYPE,(p,c)->c.client().execute(()->apply(p)));
   ClientPlayConnectionEvents.DISCONNECT.register((h,c)->clear());
-  ClientTickEvents.END_CLIENT_TICK.register(mc->{if(mc.level==null){if(state!=null)clear();return;}if(mc.isPaused())return;localTicks++;if(state!=null&&eventWorld!=mc.level){clear();return;}tickSounds();NovaWorldEffects.tick(mc);NovaAudit.tick(mc);});
+  ClientTickEvents.END_CLIENT_TICK.register(mc->{if(mc.level==null){if(state!=null)clear();return;}if(mc.isPaused())return;localTicks++;if(state!=null&&eventWorld!=mc.level){clear();return;}tickSounds();NovaAudit.tick(mc);});
   WorldRenderEvents.START.register(ctx->NovaLighting.update(ctx.tickCounter().getGameTimeDeltaPartialTick(false)));
   // Execute Veil composition at the final Fabric world-render hook, after custom skies.
   WorldRenderEvents.END.register(NovaClient::render);
@@ -60,12 +60,12 @@ public final class NovaClient implements ClientModInitializer {
  }
  private static void ensureShake(){if(shake==null){shake=new NovaShake();VeilRenderSystem.renderer().getScreenShakeManager().addScreenShake(shake);}}
  public static boolean activeIn(ClientLevel world){return state!=null&&world!=null&&eventWorld==world;}
- public static void clear(){state=null;eventWorld=null;shaderReported=false;NovaWorldEffects.reset();NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
+ public static void clear(){state=null;eventWorld=null;shaderReported=false;NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
  private static void render(WorldRenderContext ctx){
   if(!activeIn(ctx.world()))return;
   var renderer=VeilRenderSystem.renderer();var shader=renderer.getShaderManager().getShader(ID);var pipeline=renderer.getPostProcessingManager().getPipeline(ID);
   if(shader==null||pipeline==null||!shader.isValid())return;
-  if(!shaderReported){for(String u:new String[]{"InverseProjection","InverseView","StarDirection","CameraWorldPosition","Time","Charge","BlastAge","EventFade","AngularRadius","Shake","StarScreenX","StarScreenY","FlashScale","WorldFxStrength"})if(!shader.hasUniform(u)){LoggerFactory.getLogger("supernovaveil").error("Missing supernova uniform {}",u);return;}shaderReported=true;LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY valid=true");}
+  if(!shaderReported){for(String u:new String[]{"InverseProjection","InverseView","StarDirection","CameraWorldPosition","Time","Charge","BlastAge","EventFade","AngularRadius","Shake","StarScreenX","StarScreenY","FlashScale","CameraFxStrength"})if(!shader.hasUniform(u)){LoggerFactory.getLogger("supernovaveil").error("Missing supernova uniform {}",u);return;}shaderReported=true;LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY valid=true");}
   float partial=ctx.tickCounter().getGameTimeDeltaPartialTick(false);double t=now(partial),c=state.countdown(t),b=state.blastAge(t);
   SOURCE_CLIP.set((float)state.x(),(float)state.y(),(float)state.z(),0.0f).mul(ctx.positionMatrix()).mul(ctx.projectionMatrix());
   float sourceX=-2.0f,sourceY=-2.0f;
@@ -73,7 +73,7 @@ public final class NovaClient implements ClientModInitializer {
   shader.getUniform("StarScreenX").setFloat(sourceX);
   shader.getUniform("StarScreenY").setFloat(sourceY);
   shader.getUniform("FlashScale").setFloat(FLASH_SCALE);
-  shader.getUniform("WorldFxStrength").setFloat(WORLD_FX_STRENGTH);
+  shader.getUniform("CameraFxStrength").setFloat(CAMERA_FX_STRENGTH);
   shader.getUniform("InverseProjection").setMatrix(INV_PROJ.set(ctx.projectionMatrix()).invert());
   shader.getUniform("InverseView").setMatrix(INV_VIEW.set(ctx.positionMatrix()).invert());
   shader.getUniform("StarDirection").setVector((float)state.x(),(float)state.y(),(float)state.z());
