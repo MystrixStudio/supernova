@@ -4,9 +4,14 @@
 uniform sampler2D DiffuseSampler0;
 uniform sampler2D DiffuseDepthSampler;
 uniform mat4 InverseProjection,InverseView;
-uniform vec3 StarDirection;
 uniform vec3 CameraWorldPosition;
-uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale,CameraFxStrength;
+uniform float Time,Charge,BlastAge,EventFade,Shake,StarScreenX,StarScreenY,FlashScale,CameraFxStrength;
+uniform int StarCount,NovaGasSteps,NovaBlastOctaves;
+uniform float NovaBlastFbmScale;
+uniform vec4 StarDirRadius[16];
+uniform vec4 StarPhase[16];
+uniform vec4 StarProjection[16];
+float starTime,starCharge,starBlastAge;
 in vec2 texCoord;
 out vec4 fragColor;
 // Custom functions have unique names, distinct from GLSL noise1..noise4.
@@ -41,6 +46,18 @@ float novaFbm5(vec3 p) {
     }
     return clamp(0.484375 + (sum - 0.484375) * 1.5, 0.0, 1.0);
 }
+// Faster blast FBM: keep the rotated gradient structure and normalized contrast.
+float novaBlastFbm5(vec3 p) {
+    float a=0.5, sum=0.0;
+    for(int i=0;i<5;i++){
+        if(i>=NovaBlastOctaves)break;
+        sum+=a*novaNoise3(p);
+        p=NOVA_ROT*p*2.02+vec3(13.1,7.7,3.3);
+        a*=0.5;
+    }
+    float n=sum*NovaBlastFbmScale;
+    return clamp(0.484375+(n-0.484375)*1.5,0.0,1.0);
+}
 float novaFbm3(vec3 p) {
     float a = 0.5, sum = 0.0;
     for (int i = 0; i < 3; i++) {
@@ -61,7 +78,7 @@ float novaCellular(vec3 p) {
     for (int y = 0; y <= 1; y++)
     for (int z = 0; z <= 1; z++) {
         vec3 g = vec3(float(x), float(y), float(z));
-        vec3 point = 0.5 + 0.40 * sin(Time * 0.35 + 6.2831853 * novaHash33(base + g));
+        vec3 point = 0.5 + 0.40 * sin(starTime * 0.35 + 6.2831853 * novaHash33(base + g));
         vec3 d = g + point - fp;
         md = min(md, dot(d, d));
     }
@@ -76,22 +93,22 @@ vec2 novaSpin(vec2 p, float phase) {
 }
 vec4 starSurface(vec3 n,float mu){
     // la de siempre, pero hecha de gas: el color se arrastra en remolinos suaves (doble deformación), sin celdas ni bordes duros
-    float spd = 0.10 + 0.6 * Charge;
+    float spd = 0.10 + 0.6 * starCharge;
     // Solar cells and fissures co-rotate across the star instead of merely
     // increasing scale and flickering in place.
-    vec2 rotatingXZ = novaSpin(n.xz, Time * (0.035 + 0.055 * Charge));
+    vec2 rotatingXZ = novaSpin(n.xz, starTime * (0.035 + 0.055 * starCharge));
     vec3 spinningNormal = vec3(rotatingXZ.x, n.y, rotatingXZ.y);
     vec3 q = spinningNormal * 3.0
-           + vec3(0.0, Time * spd * 0.15, Time * spd * 0.1);
-    float w = novaFbm3(q * 0.9 - Time * 0.02);
-    float w2 = novaFbm3(q * 1.3 + w * 2.0 + vec3(5.0, Time * 0.03, 2.0));
+           + vec3(0.0, starTime * spd * 0.15, starTime * spd * 0.1);
+    float w = novaFbm3(q * 0.9 - starTime * 0.02);
+    float w2 = novaFbm3(q * 1.3 + w * 2.0 + vec3(5.0, starTime * 0.03, 2.0));
     vec3 qd = q + (vec3(w, w2, novaFbm3(q * 0.8 + 9.0)) - 0.5) * 2.2;      // gas retorcido
     float f = novaFbm5(qd);                                  // manchas grandes y blandas
-    float gr = novaFbm5(qd * 2.6 + Time * 0.04);             // grano fino de nube
+    float gr = novaFbm5(qd * 2.6 + starTime * 0.04);             // grano fino de nube
     float vein = pow(ridge(novaFbm5(qd * 1.5 + 4.0)), 5.0);
 
     // el color sube con la cuenta atrás: naranja ardiente -> dorado -> amarillo pálido -> blanco cálido
-    float calor = smoothstep(0.0, 0.50, Charge);
+    float calor = smoothstep(0.0, 0.50, starCharge);
     vec3 dark = mix(vec3(0.60, 0.12, 0.03), vec3(0.88, 0.34, 0.07), calor);
     vec3 orange = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.66, 0.20), calor);
     vec3 yellow = mix(vec3(1.0, 0.78, 0.38), vec3(1.0, 0.92, 0.62), calor);
@@ -100,26 +117,26 @@ vec4 starSurface(vec3 n,float mu){
     col *= 0.82 + 0.38 * gr;
     float gran = 1.0 - smoothstep(0.10, 0.70, novaCellular(qd * 1.7));            // granulación de plasma: celdas brillantes con bordes más oscuros
     float gran2 = 1.0 - smoothstep(0.15, 0.75, novaCellular(qd * 4.3 + 3.0));      // celdas más finas encima
-    col *= 0.70 + 0.55 * gran * (1.0 - 0.5 * Charge) + 0.18 * gran2;
+    col *= 0.70 + 0.55 * gran * (1.0 - 0.5 * starCharge) + 0.18 * gran2;
     float mancha = smoothstep(0.60, 0.74, novaFbm3(q * 0.8 + 3.0));              // manchas solares oscuras
-    col *= 1.0 - 0.50 * mancha * (1.0 - Charge);
-    col += vec3(1.0, 0.80, 0.45) * pow(gran, 3.0) * 0.30 * (1.0 - Charge);    // centros de celda muy brillantes
+    col *= 1.0 - 0.50 * mancha * (1.0 - starCharge);
+    col += vec3(1.0, 0.80, 0.45) * pow(gran, 3.0) * 0.30 * (1.0 - starCharge);    // centros de celda muy brillantes
     col = mix(col, vec3(0.50, 0.09, 0.03), vein * 0.45);
     // Thin solar fissures reveal the pressurized, incandescent interior.
-    float fractureNoise = novaFbm3(qd * 3.1 + vec3(Time * 0.07, 6.0, 2.0));
+    float fractureNoise = novaFbm3(qd * 3.1 + vec3(starTime * 0.07, 6.0, 2.0));
     float fractures = pow(max(0.0, 1.0 - abs(fractureNoise - 0.54) / 0.095), 10.0);
     // A moving ignition boundary reveals fissures across the rotating sphere.
     // Earlier cracks remain darker while the active front exposes bright plasma.
     float longitude = atan(spinningNormal.z, spinningNormal.x);
     float crackCoordinate = fract(longitude / 6.2831853 + 0.5
-                                  + 0.055 * sin(spinningNormal.y * 8.0 + Time * 0.13));
-    float crackTravel = smoothstep(0.24, 0.94, Charge);
+                                  + 0.055 * sin(spinningNormal.y * 8.0 + starTime * 0.13));
+    float crackTravel = smoothstep(0.24, 0.94, starCharge);
     float crackBehind = smoothstep(-0.08, 0.04, crackTravel - crackCoordinate);
     float crackDistance = (crackTravel - crackCoordinate) / 0.075;
     float crackHead = exp(-crackDistance * crackDistance);
     col *= 1.0 - fractures * crackBehind * 0.24;
     col += vec3(1.0, 0.71, 0.35) * fractures
-           * (0.28 * crackBehind + 0.84 * crackHead) * smoothstep(0.15, 0.98, Charge);
+           * (0.28 * crackBehind + 0.84 * crackHead) * smoothstep(0.15, 0.98, starCharge);
     // volumen de gas: lados claros y oscuros de cada nube
     vec3 qh = qd * 2.0;
     float h0 = novaFbm3(qh);
@@ -128,17 +145,17 @@ vec4 starSurface(vec3 n,float mu){
     col *= 0.55 + 0.6 * pow(mu, 0.6);                                   // oscurecimiento al borde
     col += vec3(1.0, 0.55, 0.2) * pow(1.0 - mu, 3.0) * 0.6;             // borde encendido
 
-    float wh = smoothstep(0.35, 0.95, Charge);
+    float wh = smoothstep(0.35, 0.95, starCharge);
     vec3 hot = mix(vec3(1.0, 0.93, 0.80), vec3(1.0, 0.99, 0.95), pow(mu, 2.0)) * (1.2 + 0.4 * gr);
     col = mix(col, hot, wh);
-    col *= 1.0 + (0.04 + 0.25 * Charge) * sin(Time * (5.0 + 40.0 * Charge));
+    col *= 1.0 + (0.04 + 0.25 * starCharge) * sin(starTime * (5.0 + 40.0 * starCharge));
 
     float edge = smoothstep(0.0, 0.16, mu + (f - 0.5) * 0.10);          // borde blando, de gas
-    float fadeDisc = 1.0 - 0.9 * smoothstep(0.5, 0.95, Charge);   // al final se disuelve en el brillo, sin disco blanco
+    float fadeDisc = 1.0 - 0.9 * smoothstep(0.5, 0.95, starCharge);   // al final se disuelve en el brillo, sin disco blanco
     return vec4(col, clamp(edge * fadeDisc, 0.0, 1.0));
 }
 vec4 blastSurface(vec3 n,float r,vec2 cs){
- float T=BlastAge;
+ float T=starBlastAge;
         // The streaming direction twists continuously as the blast unrolls.
         vec2 streaming = novaSpin(cs, T * 0.105 + 0.25 * sin(T * 0.24 + r * 6.0));
         // rayas radiales (efecto de zoom, salen del centro)
@@ -149,8 +166,8 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         // vetas moteadas rosa / turquesa, arrastradas hacia fuera
         vec3 q = n * 5.0 + vec3(streaming * r * 2.2, -T * 0.08);
         float w = novaFbm3(q * 0.7 + T * 0.03);
-        float m1 = novaFbm5(q + w * 1.7);
-        float m2 = novaFbm5(q * 1.8 + w * 2.2 + 7.0);
+        float m1 = novaBlastFbm5(q + w * 1.7);
+        float m2 = novaBlastFbm5(q * 1.8 + w * 2.2 + 7.0);
         float vein = pow(ridge(m1), 5.0);
         float vein2 = pow(ridge(m2), 7.0);
         float which = smoothstep(0.42, 0.58, novaFbm3(n * 2.5 + vec3(T * 0.014, -T * 0.012, 3.0)));
@@ -176,9 +193,9 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
 
         // ---- textura de gas: nubes que se hinchan, remolinos y huecos con volumen (los colores siguen siendo los de arriba)
         vec3 qg = n * 3.4 + vec3(streaming * r * 1.7, -T * 0.09);
-        float w1 = novaFbm5(qg * 0.7 + vec3(0.0, T * 0.02, 0.0));
+        float w1 = novaBlastFbm5(qg * 0.7 + vec3(0.0, T * 0.02, 0.0));
         vec3 qw = qg + (vec3(w1, novaFbm3(qg * 0.7 + 5.0), novaFbm3(qg * 0.7 + 9.0)) - 0.5) * 2.6;
-        float dens = novaFbm5(qw * 1.6);
+        float dens = novaBlastFbm5(qw * 1.6);
         float bolsa = 1.0 - smoothstep(0.10, 0.70, novaCellular(qw * 2.3));          // bolsas redondas, como coliflor
         float nube = clamp(mix(dens, bolsa, 0.30) * 1.25 - 0.08, 0.0, 1.0);
         // sombreado falso: la luz viene de arriba-izquierda, así cada bulto tiene su lado claro y su lado oscuro
@@ -190,7 +207,7 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         col = mix(col, col * vec3(0.74, 0.70, 0.92), (1.0 - smoothstep(0.20, 0.55, nube)) * 0.30);      // huecos más fríos
         col = mix(col, col + vec3(0.18, 0.16, 0.20), smoothstep(0.62, 0.95, nube) * 0.5);
         // Cool, absorbing dust lanes give the gas foreground/background structure.
-        float polvo = smoothstep(0.52, 0.80, novaFbm5(qw * 0.8 + 11.0))
+        float polvo = smoothstep(0.52, 0.80, novaBlastFbm5(qw * 0.8 + 11.0))
                     * smoothstep(0.12, 0.55, r) * (1.0 - smoothstep(0.80, 0.95, r));
         col = mix(col, col * vec3(0.38, 0.22, 0.52), polvo * 0.55);       // crestas más claras
         col = mix(vec3(dot(col, vec3(0.333))), col, 1.25);                                          // que no pierda color
@@ -215,7 +232,7 @@ vec4 blastSurface(vec3 n,float r,vec2 cs){
         // núcleo blanco ardiente
         col += vec3(1.0, 0.98, 1.0) * (exp(-r * 9.0) * 1.1 + exp(-r * 3.0) * 0.15);
         // Only the tiny central ignition is near-white. The plasma shell retains its color.
-        float ignition = exp(-max(BlastAge, 0.0) * 2.6);
+        float ignition = exp(-max(starBlastAge, 0.0) * 2.6);
         col += vec3(1.0, 0.88, 0.77) * ignition * exp(-r * 11.0) * 0.8;
 
         float alpha = (1.0 - smoothstep(0.985, 1.0, rr)) * mix(0.93, 0.80, smoothstep(0.3, 0.9, r));
@@ -234,12 +251,13 @@ vec4 novaGasVolume(vec2 planar, float seconds) {
     float rr = dot(planar, planar);
     if (rr >= 1.0) return vec4(0.0);
     float extent = sqrt(max(0.0, 1.0 - rr));
-    float dt = (2.0 * extent) / 6.0;
+    float dt = (2.0 * extent) / float(NovaGasSteps);
     float transmittance = 1.0;
     vec3 radiance = vec3(0.0);
     float volumePhase = seconds * 0.075;
     float cp = cos(volumePhase), sp = sin(volumePhase);
     for (int i = 0; i < 6; i++) {
+        if(i>=NovaGasSteps)break;
         float z = -extent + (float(i) + 0.5) * dt;
         vec3 p = vec3(planar * 2.8, z * 2.8);
         p.xy = vec2(cp * p.x - sp * p.y, sp * p.x + cp * p.y);
@@ -255,56 +273,7 @@ vec4 novaGasVolume(vec2 planar, float seconds) {
     return vec4(radiance, 1.0 - transmittance);
 }
 
-// Three twisted magnetic loops projected around the stellar disc.
-vec3 novaMagneticArcs(vec2 q, float seconds, float charge) {
-    vec3 radiance = vec3(0.0);
-    for (int i = 0; i < 3; i++) {
-        float f = float(i);
-        float angle = f * 2.094395 + seconds * (0.10 + 0.035 * f);
-        float cs = cos(angle), sn = sin(angle);
-        vec2 p = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
-        float span = 0.58 + 0.10 * f;
-        float x = p.x / span;
-        float height = 0.25 + (1.04 + 0.12 * sin(seconds * 0.6 + f)) * sqrt(max(0.0, 1.0 - x * x));
-        float width = (0.031 + 0.009 * f) * (0.87 + 0.16 * sin(seconds * 1.65 + p.x * 2.7 + f));
-        float arc = exp(-abs(p.y - height) / width);
-        float ends = 1.0 - smoothstep(0.83, 1.04, abs(x));
-        float shimmer = 0.65 + 0.35 * sin(seconds * (3.0 + f) + p.x * 22.0
-                                           + 0.38 * sin(seconds * 0.61 + f));
-        vec3 tint = mix(vec3(1.0, 0.28, 0.08), vec3(1.0, 0.93, 0.53), 0.5 + 0.5 * sin(f * 2.0));
-        // The field lines shear and separate just before the final ignition.
-        float split = smoothstep(0.65, 0.96, charge);
-        float gaps = pow(0.5 + 0.5 * sin(p.x * 32.0 - seconds * 3.5 + f * 1.7), 8.0);
-        float brokenLine = 1.0 - 0.92 * split * gaps;
-        radiance += tint * arc * ends * shimmer * brokenLine;
-    }
-    return radiance * (0.11 + 0.62 * smoothstep(0.10, 0.95, charge));
-}
-// Four curved prominences peel off the star and migrate independently.
-// Trigonometric shapes avoid extra FBM texture fetches on AMD drivers.
-vec3 novaPlasmaEruptions(vec2 q, float seconds, float charge) {
-    float radius = length(q);
-    if (radius < 0.88 || radius > 2.10) return vec3(0.0);
-    float azimuth = atan(q.y, q.x);
-    vec3 energy = vec3(0.0);
-    for (int i = 0; i < 4; i++) {
-        float index = float(i);
-        float phase = index * 1.5707963 + seconds * (0.12 + index * 0.018);
-        float angular = atan(sin(azimuth - phase), cos(azimuth - phase));
-        float twist = 0.21 * (radius - 1.0) + 0.11 * sin(radius * 6.0
-                         - seconds * 1.50 + index * 2.15);
-        float delta = (angular - twist) / (0.08 + 0.03 * charge);
-        float thread = exp(-delta * delta);
-        float reach = 1.47 + 0.25 * sin(seconds * 0.55 + index * 2.3);
-        float envelope = smoothstep(0.91, 1.07, radius)
-                       * (1.0 - smoothstep(reach - 0.20, reach + 0.23, radius));
-        float flicker = 0.65 + 0.35 * sin(seconds * 2.8 + radius * 11.0 + index);
-        vec3 tint = mix(vec3(1.0, 0.23, 0.12), vec3(1.0, 0.86, 0.42),
-                        0.5 + 0.5 * sin(index * 2.4));
-        energy += tint * thread * envelope * flicker;
-    }
-    return energy * (0.14 + 0.56 * smoothstep(0.24, 0.97, charge));
-}
+// Detached magnetic circles removed: no ornamental rings around the camera.
 vec3 novaSoftClip(vec3 c) {
     vec3 t = max(c - 0.7, 0.0);
     return min(c, 0.7) + 0.3 * (1.0 - exp(-t / 0.3));
@@ -406,21 +375,39 @@ void main(){
     }
     vec4 clip = InverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
     vec3 ray = normalize((InverseView * vec4(normalize(clip.xyz / clip.w), 0.0)).xyz);
-    vec3 D = normalize(StarDirection);
+    vec3 color=scene.rgb;
+    // Cheap angular culling: only the most directly aligned star gets plasma shading.
+    int selected=-1;
+    float nearest=-2.0;
+    for(int i=0;i<16;i++){
+        if(i>=StarCount)break;
+        float facing=dot(ray,StarDirRadius[i].xyz);
+        if(facing>StarProjection[i].z&&facing>nearest){nearest=facing;selected=i;}
+    }
+    if(selected>=0){
+        vec4 phase=StarPhase[selected];
+        starTime=phase.x;
+        starCharge=phase.y;
+        starBlastAge=phase.z;
+        float starFade=phase.w;
+        float starAngularRadius=StarDirRadius[selected].w;
+        float starScreenX=StarProjection[selected].x;
+        float starScreenY=StarProjection[selected].y;
+    vec3 D = normalize(StarDirRadius[selected].xyz);
     float theta = acos(clamp(dot(ray, D), -1.0, 1.0));
-    bool blast = BlastAge >= 0.0;
+    bool blast = starBlastAge >= 0.0;
 
     // Scale is only the envelope. Independent angular turbulence tears and twists
     // the outward-moving front instead of drawing a uniformly scaled sphere.
-    float collapse = mix(1.0, 0.14, pow(Charge, 2.4));
+    float collapse = mix(1.0, 0.14, pow(starCharge, 2.4));
     // Accelerate out of ignition with zero initial speed, then settle into
     // a long deceleration instead of a purely scaled linear shell.
-    float blastSeconds = max(BlastAge, 0.0);
+    float blastSeconds = max(starBlastAge, 0.0);
     float growth = 1.0 - exp(-pow(blastSeconds / 6.2, 1.30));
-    float maxRadius = min(1.20, AngularRadius * 6.2);
-    float radius = AngularRadius * collapse;
-    if (blast) radius = mix(AngularRadius * 0.14, maxRadius, growth);
-    if (!blast) radius *= 1.0 + (0.022 + Charge * 0.046) * sin(Time * (2.1 + Charge * 26.0));
+    float maxRadius = min(1.20, starAngularRadius * 6.2);
+    float radius = starAngularRadius * collapse;
+    if (blast) radius = mix(starAngularRadius * 0.14, maxRadius, growth);
+    if (!blast) radius *= 1.0 + (0.022 + starCharge * 0.046) * sin(starTime * (2.1 + starCharge * 26.0));
 
     vec3 up = vec3(0.0, 1.0, 0.0);
     if (abs(D.y) > 0.98) up = vec3(0.0, 0.0, 1.0);
@@ -435,12 +422,12 @@ void main(){
     if (depth > 0.99995 && dot(ray, D) > 0.0) {
         float warp = 0.0;
         if (blast && r < 1.70) {
-            float eddy = novaNoise3(vec3(q * 2.7, BlastAge * 0.14));
-            float rays = pow(max(0.0, sin(angle * 13.0 - BlastAge * 1.65)), 8.0);
-            float shear = sin(angle * 7.0 + BlastAge * 0.68) * sin(angle * 4.0 - BlastAge * 1.10);
-            float expandingRipple = sin(r * 19.0 - BlastAge * 4.3 + angle * 3.0)
-                                  * exp(-BlastAge / 9.0);
-            float wake = smoothstep(0.0, 0.65, BlastAge);
+            float eddy = novaNoise3(vec3(q * 2.7, starBlastAge * 0.14));
+            float rays = pow(max(0.0, sin(angle * 13.0 - starBlastAge * 1.65)), 8.0);
+            float shear = sin(angle * 7.0 + starBlastAge * 0.68) * sin(angle * 4.0 - starBlastAge * 1.10);
+            float expandingRipple = sin(r * 19.0 - starBlastAge * 4.3 + angle * 3.0)
+                                  * exp(-starBlastAge / 9.0);
+            float wake = smoothstep(0.0, 0.65, starBlastAge);
             warp = wake * ((eddy - 0.48) * 0.31 + rays * 0.13
                           + shear * 0.055 + expandingRipple * 0.032);
         }
@@ -452,7 +439,7 @@ void main(){
             if (blast) surface = blastSurface(n, distortedR, normalize(q + vec2(0.00001)));
             else surface = starSurface(n, mu);
             if (blast && distortedR < 0.96) {
-                vec4 gas = novaGasVolume(q / max(0.64, 1.0 + warp), BlastAge);
+                vec4 gas = novaGasVolume(q / max(0.64, 1.0 + warp), starBlastAge);
                 vec3 volumeColor = gas.rgb / max(gas.a, 0.001);
                 surface.rgb = mix(surface.rgb, volumeColor, gas.a * 0.46);
                 surface.a = 1.0 - (1.0 - surface.a) * (1.0 - gas.a * 0.40);
@@ -467,35 +454,35 @@ void main(){
         if (blast) haloFalloff = 7.0;
         float halo = exp(-outer * haloFalloff) * smoothstep(0.92, 1.05, distortedR);
         float flow = 0.5;
-        if (r < 1.8) flow = novaFbm3(vec3(cos(angle) * 5.0, sin(angle) * 5.0, Time * 0.25));
-        float fingers = 0.09 + 0.23 * flow + 0.12 * pow(max(0.0, sin(angle * 11.0 - Time * 1.4)), 7.0);
+        if (r < 1.8) flow = novaFbm3(vec3(cos(angle) * 5.0, sin(angle) * 5.0, starTime * 0.25));
+        float fingers = 0.09 + 0.23 * flow + 0.12 * pow(max(0.0, sin(angle * 11.0 - starTime * 1.4)), 7.0);
         float corona = (1.0 - smoothstep(fingers * 0.30, fingers + 0.12, outer)) * halo;
         float filaments = 0.0;
-        if (r < 1.8) filaments = pow(novaNoise3(vec3(q * 8.0, Time * 0.35)), 2.0);
+        if (r < 1.8) filaments = pow(novaNoise3(vec3(q * 8.0, starTime * 0.35)), 2.0);
         vec3 hot = mix(vec3(1.0, 0.26, 0.025), vec3(1.0, 0.8, 0.36), exp(-outer * 9.0));
         if (blast) hot = mix(vec3(1.0, 0.25, 0.52), vec3(0.35, 1.0, 0.94), flow);
-        scene.rgb += hot * corona * (0.34 + filaments) * EventFade * 0.88;
+        scene.rgb += hot * corona * (0.34 + filaments) * starFade * 0.88;
 
         // Sky-space lens flare with a narrow horizontal streak, never a global wipe.
         float glare = exp(-theta / max(radius * 1.7, 0.012)) * 0.064;
         float stripe = exp(-abs(dot(ray, up)) / max(radius * 0.026, 0.0001))
                      * exp(-theta / max(radius * 3.2, 0.015));
-        float flare = 0.14 + 0.23 * Charge;
-        if (blast) flare = exp(-BlastAge / 3.1) * 0.43;
-        scene.rgb += hot * (glare + stripe * flare) * EventFade;
+        float flare = 0.14 + 0.23 * starCharge;
+        if (blast) flare = exp(-starBlastAge / 3.1) * 0.43;
+        scene.rgb += hot * (glare + stripe * flare) * starFade;
     }
 
-    vec3 color = mix(scene.rgb, effect, clamp(alpha * EventFade, 0.0, 1.0));
+    color = mix(scene.rgb, effect, clamp(alpha * starFade, 0.0, 1.0));
 
     // Apply the central glow AFTER the surface blend. Applying it to scene.rgb
     // earlier made the opaque plasma overwrite its own illumination.
     if (depth > 0.99995 && dot(ray, D) > 0.0 && theta < 1.50) {
-        float reach = min(0.90, max(AngularRadius * 4.4, 0.22));
-        float coreRadius = max(AngularRadius * 0.42, 0.04);
+        float reach = min(0.90, max(starAngularRadius * 4.4, 0.22));
+        float coreRadius = max(starAngularRadius * 0.42, 0.04);
         vec3 rayColor = vec3(1.0, 0.87, 0.67);
         if (blast) {
-            reach = min(0.98, max(AngularRadius * 7.0, 0.35));
-            coreRadius = max(AngularRadius * 0.78, 0.075);
+            reach = min(0.98, max(starAngularRadius * 7.0, 0.35));
+            coreRadius = max(starAngularRadius * 0.78, 0.075);
             rayColor = vec3(0.97, 0.88, 1.0);
         }
         float xCore = theta / coreRadius;
@@ -503,43 +490,39 @@ void main(){
         float broadBloom = exp(-theta / max(coreRadius * 2.6, 0.10));
         float shaftFade = (1.0 - smoothstep(0.75, 1.50, theta))
                         * exp(-theta / reach);
-        float softShafts = novaSoftRays(angle, Time);
+        float softShafts = novaSoftRays(angle, starTime);
         // Fade the long shafts gently at the frame edges instead of ending
         // as a hard bright line when the star moves partly outside the view.
         float edgeDistance = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
         float beamEdge = smoothstep(0.0, 0.085, edgeDistance);
         color += rayColor * (0.96 * luminousCore + 0.30 * broadBloom
-                          + 0.66 * shaftFade * softShafts * beamEdge) * EventFade;
-    }
-    if (!blast && depth > 0.99995 && r < 2.25) {
-        color += novaMagneticArcs(q, Time, Charge) * EventFade;
-        color += novaPlasmaEruptions(q, Time, Charge) * EventFade;
+                          + 0.66 * shaftFade * softShafts * beamEdge) * starFade;
     }
     if (blast && depth > 0.99995) {
         // Shock fronts originate at the same fixed point in the sky.
-        float front = 0.025 + 1.40 * (1.0 - exp(-BlastAge / 5.5));
-        float width = 0.009 + 0.019 * (1.0 - exp(-BlastAge / 7.0));
+        float front = 0.025 + 1.40 * (1.0 - exp(-starBlastAge / 5.5));
+        float width = 0.009 + 0.019 * (1.0 - exp(-starBlastAge / 7.0));
         float dF = (theta - front) / width;
         float first = exp(-dF * dF);
         float dB = (theta - front * 0.76) / (width * 1.45);
         float back = exp(-dB * dB);
         // An independently rippling ionization shell trails both shock rings.
-        float ripple = 0.021 * sin(angle * 8.0 - BlastAge * 1.1)
-                     + 0.009 * sin(angle * 15.0 + BlastAge * 0.54);
+        float ripple = 0.021 * sin(angle * 8.0 - starBlastAge * 1.1)
+                     + 0.009 * sin(angle * 15.0 + starBlastAge * 0.54);
         float dInner = (theta - front * 0.55 - ripple) / (width * 2.20);
         float inner = exp(-dInner * dInner);
         vec3 frontColor = mix(vec3(0.42, 1.0, 0.93), vec3(1.0, 0.33, 0.59),
-                              0.5 + 0.5 * sin(theta * 14.0 - BlastAge * 0.35));
+                              0.5 + 0.5 * sin(theta * 14.0 - starBlastAge * 0.35));
         color += (frontColor * first + vec3(0.80, 0.42, 1.0) * back * 0.38
                   + vec3(0.44, 0.97, 0.94) * inner * 0.26)
-                 * exp(-BlastAge / 13.0) * EventFade * 0.75;
+                 * exp(-starBlastAge / 13.0) * starFade * 0.75;
     }
 
     // Directional shafts IN the world. Stop at scene depth so beams cannot
     // shine through nearby blocks; only two cheap analytic samples per pixel.
     // This is a low-cost atmospheric approximation, complementing the actual
     // directional Veil light on blocks.
-    if (depth < 0.99995 && dot(ray, D) > 0.25 && EventFade > 0.001) {
+    if (depth < 0.99995 && dot(ray, D) > 0.25 && starFade > 0.001) {
         vec4 localHit = InverseProjection * vec4(uv * 2.0 - 1.0,
                                                   depth * 2.0 - 1.0, 1.0);
         float hitDistance = length(localHit.xyz / max(abs(localHit.w), 0.0001));
@@ -548,15 +531,15 @@ void main(){
         if (pathWeight > 0.001) {
             vec3 a = CameraWorldPosition + ray * (pathLength * 0.32);
             vec3 b = CameraWorldPosition + ray * (pathLength * 0.78);
-            float shaftA = novaWorldShaft(a, right, up, Time);
-            float shaftB = novaWorldShaft(b, right, up, Time);
+            float shaftA = novaWorldShaft(a, right, up, starTime);
+            float shaftB = novaWorldShaft(b, right, up, starTime);
             float alignment = 0.22 + 0.78 * smoothstep(0.25, 0.96, dot(ray, D));
-            float pulse = 0.84 + 0.16 * sin(Time * 1.85);
+            float pulse = 0.84 + 0.16 * sin(starTime * 1.85);
             vec3 atmosphere = vec3(1.0, 0.70, 0.42);
             if (blast) atmosphere = vec3(0.89, 0.60, 0.97);
             float ribbonLight = min(0.20,
                     (0.55 * shaftA + 0.45 * shaftB) * 0.21
-                    * alignment * pathWeight * pulse * EventFade);
+                    * alignment * pathWeight * pulse * starFade);
             color += atmosphere * ribbonLight;
         }
     }
@@ -569,9 +552,9 @@ void main(){
     vec4 centerClip = InverseProjection * vec4(0.0, 0.0, 1.0, 1.0);
     vec3 centreRay = normalize((InverseView * vec4(normalize(centerClip.xyz / centerClip.w), 0.0)).xyz);
     float angleToStar = acos(clamp(dot(centreRay, D), -1.0, 1.0));
-    float looking = 1.0 - smoothstep(max(AngularRadius * 0.18, 0.018),
-                                     max(AngularRadius * 1.75, 0.16), angleToStar);
-    vec2 sourceUV = vec2(StarScreenX, StarScreenY);
+    float looking = 1.0 - smoothstep(max(starAngularRadius * 0.18, 0.018),
+                                     max(starAngularRadius * 1.75, 0.16), angleToStar);
+    vec2 sourceUV = vec2(starScreenX, starScreenY);
     float onScreen = step(0.0, sourceUV.x) * step(sourceUV.x, 1.0)
                    * step(0.0, sourceUV.y) * step(sourceUV.y, 1.0);
     float dazzle = 0.0;
@@ -585,10 +568,10 @@ void main(){
         float sourceVisible = max(sourceSky, crosshairSky * looking);
         // The old exponential vanished almost instantly after detonation:
         // this is a stare-only glare for the FULL lifetime of the supernova.
-        float sourceIntensity = 0.83 + 0.16 * Charge;
+        float sourceIntensity = 0.83 + 0.16 * starCharge;
         if (blast) sourceIntensity = 1.0;
         dazzle = clamp(pow(looking, 1.30) * sourceVisible
-                      * sourceIntensity * EventFade * FlashScale, 0.0, 0.98);
+                      * sourceIntensity * starFade * FlashScale, 0.0, 0.98);
     }
     // Never use dazzle as a fullscreen white interpolation: that erased the
     // world, clouds and the star texture even when the player was only looking
@@ -596,13 +579,15 @@ void main(){
     vec2 screenSize = vec2(textureSize(DiffuseSampler0, 0));
     vec2 glareDelta = uv - sourceUV;
     glareDelta.x *= screenSize.x / max(screenSize.y, 1.0);
-    float gazeRadius = max(AngularRadius * 0.90, 0.095);
-    if (blast) gazeRadius = max(AngularRadius * 1.15, 0.14);
+    float gazeRadius = max(starAngularRadius * 0.90, 0.095);
+    if (blast) gazeRadius = max(starAngularRadius * 1.15, 0.14);
     float localGlare = exp(-dot(glareDelta, glareDelta) / (gazeRadius * gazeRadius));
     // At maximum gaze, only ~5% of the whole frame brightens; most of the
     // exposure remains confined around the celestial body.
     float whiteOverlay = clamp(dazzle * (0.045 + 0.48 * localGlare), 0.0, 0.52);
     color = mix(color, vec3(1.0, 0.98, 0.96), whiteOverlay);
+    }
+
 
 
     // Lens exposure and peripheral shadow: small temporary contrasts so the
