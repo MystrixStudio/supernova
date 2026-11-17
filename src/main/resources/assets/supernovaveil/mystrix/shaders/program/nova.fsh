@@ -344,6 +344,27 @@ float novaWorldShaft(vec3 worldPos, vec3 right, vec3 up, float seconds) {
 // CameraWorldPosition + ray * distance (blocks), not a screen UV or sky sphere.
 // World-grid anchors keep magnetic flux tubes fixed while the camera moves.
 // Low-cost analytic fields: no recursive noise, textures, or per-pixel FBM.
+// Animated landing scars on real terrain, shared with the Quasar rain's
+// 11x11-block spawn grid. They exist only where the depth buffer has geometry.
+vec3 novaGroundImpact(vec3 worldHit, float seconds, float charge, float blastAge) {
+    vec2 cell = floor(worldHit.xz / 11.0);
+    vec2 centre = (cell + vec2(0.5)) * 11.0;
+    float dist = length(worldHit.xz - centre);
+    float seed = fract(sin(dot(cell, vec2(37.21, 91.73))) * 43758.5453);
+    float phase = fract(seconds * 0.62 + seed);
+    float rippleRadius = 0.45 + phase * 3.2;
+    float dr = (dist - rippleRadius) / (0.40 + phase * 0.16);
+    float ring = exp(-dr * dr) * (1.0 - phase);
+    float hot = exp(-dist * dist / 3.8) * (0.40 + 0.20 * sin(seconds * 4.7 + seed * 6.28));
+    vec3 tint = vec3(1.0, 0.46, 0.18);
+    float intensity = smoothstep(0.45, 0.97, charge) * 0.48;
+    if (blastAge >= 0.0) {
+        tint = mix(vec3(1.0, 0.28, 0.65), vec3(0.26, 0.97, 0.91), seed);
+        intensity = 0.65 + 0.35 * exp(-blastAge / 11.0);
+    }
+    return tint * (ring * 0.22 + hot * 0.13) * intensity;
+}
+
 vec3 novaWorldPlasmaSample(vec3 world, vec3 dir, vec3 right, vec3 up,
                            float seconds, float charge, float blastAge) {
     vec2 plane = vec2(dot(world, right), dot(world, up));
@@ -584,7 +605,7 @@ void main(){
     // Keep this AFTER sky composition, but BEFORE the localized stare glare.
     float worldIgnition = smoothstep(0.26, 0.64, Charge);
     if (blast) worldIgnition = 1.0;
-    if (worldIgnition > 0.001 && EventFade > 0.001
+    if (worldIgnition > 0.001 && EventFade > 0.001 && depth < 0.99995
         && WorldFxStrength > 0.001 && dot(ray, D) > -0.25) {
         float visibleDistance = 60.0;
         if (depth < 0.99995) {
@@ -598,6 +619,10 @@ void main(){
                           right, up, visibleDistance, Time, Charge, BlastAge);
             float viewScatter = 0.48 + 0.52 * smoothstep(-0.25, 0.95, dot(ray, D));
             color += volume * viewScatter * worldIgnition * EventFade * WorldFxStrength;
+            // Highlight real visible landing surfaces, never the sky or HUD.
+            vec3 groundPoint = CameraWorldPosition + ray * visibleDistance;
+            color += novaGroundImpact(groundPoint, Time, Charge, BlastAge)
+                   * EventFade * WorldFxStrength;
         }
     }
 
