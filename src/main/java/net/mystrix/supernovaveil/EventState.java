@@ -8,5 +8,5 @@ public record EventState(long id,String dimension,double x,double y,double z,flo
  public boolean expired(long now){return collapse>=0&&now-collapse>=collapseTicks+blastTicks;}
  public EventState detonate(long tick){return new EventState(id,dimension,x,y,z,angle,born,tick,collapseTicks,blastTicks);}
  public static double smooth(double v){v=Math.clamp(v,0,1);return v*v*(3-2*v);}
- public float fade(double now){double b=blastAge(now);return (float)(b<0?Math.min(1,age(now)/30):1-smooth((b-blastTicks*0.78)/(blastTicks*0.22)));}
+ public float fade(double now){double b=blastAge(now);return (float)(b<0?smooth(age(now)/12.0):1-smooth((b-blastTicks*0.78)/(blastTicks*0.22)));}
 }
