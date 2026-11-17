@@ -21,7 +21,7 @@ final class NovaLighting {
             clear();
             return;
         }
-        double now = NovaClient.now(partial);
+        double now = NovaClient.visualNow(partial);
         double blast = state.blastAge(now);
         double charge = state.countdown(now) < 0 ? 0 : Math.clamp(state.countdown(now) / state.collapseTicks(), 0, 1);
         double fade = state.fade(now);
