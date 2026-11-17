@@ -1,0 +1,12 @@
+{
+  "max_lifetime": 2,
+  "rate": 1,
+  "count": 3,
+  "max_particles": 24,
+  "emitter_settings": {
+    "shape": "supernovaveil:supernova_rain",
+    "particle_settings": "supernovaveil:supernova_rain",
+    "force_spawn": false
+  },
+  "particle_data": "supernovaveil:supernova_rain"
+}
