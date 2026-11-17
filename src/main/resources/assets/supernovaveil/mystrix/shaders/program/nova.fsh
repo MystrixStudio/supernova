@@ -108,8 +108,18 @@ vec4 starSurface(vec3 n,float mu){
     // Thin solar fissures reveal the pressurized, incandescent interior.
     float fractureNoise = novaFbm3(qd * 3.1 + vec3(Time * 0.07, 6.0, 2.0));
     float fractures = pow(max(0.0, 1.0 - abs(fractureNoise - 0.54) / 0.095), 10.0);
-    float cracking = smoothstep(0.32, 0.95, Charge);
-    col += vec3(1.0, 0.71, 0.35) * fractures * cracking * 0.78;                 // vetas oscuras, más suaves
+    // A moving ignition boundary reveals fissures across the rotating sphere.
+    // Earlier cracks remain darker while the active front exposes bright plasma.
+    float longitude = atan(spinningNormal.z, spinningNormal.x);
+    float crackCoordinate = fract(longitude / 6.2831853 + 0.5
+                                  + 0.055 * sin(spinningNormal.y * 8.0 + Time * 0.13));
+    float crackTravel = smoothstep(0.24, 0.94, Charge);
+    float crackBehind = smoothstep(-0.08, 0.04, crackTravel - crackCoordinate);
+    float crackDistance = (crackTravel - crackCoordinate) / 0.075;
+    float crackHead = exp(-crackDistance * crackDistance);
+    col *= 1.0 - fractures * crackBehind * 0.24;
+    col += vec3(1.0, 0.71, 0.35) * fractures
+           * (0.28 * crackBehind + 0.84 * crackHead) * smoothstep(0.15, 0.98, Charge);
     // volumen de gas: lados claros y oscuros de cada nube
     vec3 qh = qd * 2.0;
     float h0 = novaFbm3(qh);
@@ -262,9 +272,38 @@ vec3 novaMagneticArcs(vec2 q, float seconds, float charge) {
         float shimmer = 0.65 + 0.35 * sin(seconds * (3.0 + f) + p.x * 22.0
                                            + 0.38 * sin(seconds * 0.61 + f));
         vec3 tint = mix(vec3(1.0, 0.28, 0.08), vec3(1.0, 0.93, 0.53), 0.5 + 0.5 * sin(f * 2.0));
-        radiance += tint * arc * ends * shimmer;
+        // The field lines shear and separate just before the final ignition.
+        float split = smoothstep(0.65, 0.96, charge);
+        float gaps = pow(0.5 + 0.5 * sin(p.x * 32.0 - seconds * 3.5 + f * 1.7), 8.0);
+        float brokenLine = 1.0 - 0.92 * split * gaps;
+        radiance += tint * arc * ends * shimmer * brokenLine;
     }
     return radiance * (0.11 + 0.62 * smoothstep(0.10, 0.95, charge));
+}
+// Four curved prominences peel off the star and migrate independently.
+// Trigonometric shapes avoid extra FBM texture fetches on AMD drivers.
+vec3 novaPlasmaEruptions(vec2 q, float seconds, float charge) {
+    float radius = length(q);
+    if (radius < 0.88 || radius > 2.10) return vec3(0.0);
+    float azimuth = atan(q.y, q.x);
+    vec3 energy = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        float index = float(i);
+        float phase = index * 1.5707963 + seconds * (0.12 + index * 0.018);
+        float angular = atan(sin(azimuth - phase), cos(azimuth - phase));
+        float twist = 0.21 * (radius - 1.0) + 0.11 * sin(radius * 6.0
+                         - seconds * 1.50 + index * 2.15);
+        float delta = (angular - twist) / (0.08 + 0.03 * charge);
+        float thread = exp(-delta * delta);
+        float reach = 1.47 + 0.25 * sin(seconds * 0.55 + index * 2.3);
+        float envelope = smoothstep(0.91, 1.07, radius)
+                       * (1.0 - smoothstep(reach - 0.20, reach + 0.23, radius));
+        float flicker = 0.65 + 0.35 * sin(seconds * 2.8 + radius * 11.0 + index);
+        vec3 tint = mix(vec3(1.0, 0.23, 0.12), vec3(1.0, 0.86, 0.42),
+                        0.5 + 0.5 * sin(index * 2.4));
+        energy += tint * thread * envelope * flicker;
+    }
+    return energy * (0.14 + 0.56 * smoothstep(0.24, 0.97, charge));
 }
 vec3 novaSoftClip(vec3 c) {
     vec3 t = max(c - 0.7, 0.0);
@@ -415,8 +454,10 @@ void main(){
         color += rayColor * (0.96 * luminousCore + 0.30 * broadBloom
                           + 0.66 * shaftFade * softShafts * beamEdge) * EventFade;
     }
-    if (!blast && depth > 0.99995 && r < 2.25)
+    if (!blast && depth > 0.99995 && r < 2.25) {
         color += novaMagneticArcs(q, Time, Charge) * EventFade;
+        color += novaPlasmaEruptions(q, Time, Charge) * EventFade;
+    }
     if (blast && depth > 0.99995) {
         // Shock fronts originate at the same fixed point in the sky.
         float front = 0.025 + 1.40 * (1.0 - exp(-BlastAge / 5.5));
@@ -425,9 +466,15 @@ void main(){
         float first = exp(-dF * dF);
         float dB = (theta - front * 0.76) / (width * 1.45);
         float back = exp(-dB * dB);
+        // An independently rippling ionization shell trails both shock rings.
+        float ripple = 0.021 * sin(angle * 8.0 - BlastAge * 1.1)
+                     + 0.009 * sin(angle * 15.0 + BlastAge * 0.54);
+        float dInner = (theta - front * 0.55 - ripple) / (width * 2.20);
+        float inner = exp(-dInner * dInner);
         vec3 frontColor = mix(vec3(0.42, 1.0, 0.93), vec3(1.0, 0.33, 0.59),
                               0.5 + 0.5 * sin(theta * 14.0 - BlastAge * 0.35));
-        color += (frontColor * first + vec3(0.80, 0.42, 1.0) * back * 0.38)
+        color += (frontColor * first + vec3(0.80, 0.42, 1.0) * back * 0.38
+                  + vec3(0.44, 0.97, 0.94) * inner * 0.26)
                  * exp(-BlastAge / 13.0) * EventFade * 0.75;
     }
 
