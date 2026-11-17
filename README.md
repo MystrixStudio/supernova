@@ -44,6 +44,12 @@ Opciones de Java del CLIENTE (antes de iniciar Minecraft):
 
 No se han medido FPS ni compilado estos cambios: se requiere prueba ingame, particularmente con AMD y varias supernovas. Los JAR de la carpeta `dist/` no incluyen estas modificaciones hasta compilar el proyecto.
 
+## Quasar / recursos antiguos
+
+El proyecto ya no genera las particulas `supernovaveil:supernova_rain`. Desde esta revision, Gradle excluye los directorios Quasar antiguos de los recursos procesados y de los JAR de distribucion, aun si quedaron archivos de una compilacion incremental anterior. **La exclusion no puede arreglar un JAR antiguo instalado**, ni un resource pack externo.
+
+Si Veil muestra `Registry is already frozen ... supernovaveil:supernova_rain`, revisa los mods y packs de tu instancia, incluyendo `run-lighting/mods`; retira la version antigua de Supernova y usa el JAR de `build/libs` generado desde esta rama. Los JAR precompilados de `dist/` no se actualizan al modificar el codigo fuente. `Loaded 0 quasar particles` es normal mientras Supernova ya no usa Quasar.
+
 ## Compilar
 
 El wrapper usa Gradle 9.5.1 y Loom 1.17.21: lanzar Gradle con JDK 25, mientras que el codigo emitido y el juego usan Java 21. Con JDK 25 en JAVA_HOME: gradlew.bat build. Los dos JAR se crean en build/libs.
