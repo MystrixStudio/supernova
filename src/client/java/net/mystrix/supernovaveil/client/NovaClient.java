@@ -31,6 +31,12 @@ public final class NovaClient implements ClientModInitializer {
  private static long localTicks,anchorLocal,anchorServer;
  // Small server/client tick drift is corrected gradually; no 5-second animation jumps.
  private static double clockSlew,clockTarget;
+ // A high-resolution animation clock avoids freezes if render frames outpace delayed ticks.
+ private static double visualClock=Double.NaN;
+ private static long visualClockNanos;
+ private static final boolean TRACE_FRAMES=Boolean.getBoolean("supernovaveil.traceFrames");
+ private static long traceStartNanos;
+ private static int traceFrames;
  private static boolean collapsed,blasted,shaderReported,preSilent,echoOne,echoTwo;
  private static NovaShake shake;
  private static final ResourceLocation ID=ResourceLocation.fromNamespaceAndPath("supernovaveil","nova");
@@ -83,6 +89,8 @@ public final class NovaClient implements ClientModInitializer {
    anchorLocal=localTicks;
    clockSlew=0.0;
    clockTarget=0.0;
+   visualClock=Double.NaN;
+   visualClockNanos=0L;
   }else{
    // Resync only the clock target, not the rendered time itself.
    double error=Math.clamp(packet.clock()-now(0),-12.0,12.0);
@@ -93,7 +101,24 @@ public final class NovaClient implements ClientModInitializer {
   if(focusChanged&&focus.collapse()<0)NovaAudio.play("idle_hum",true,0.26f);
  }
  public static double now(float partial){return anchorServer+(localTicks-anchorLocal)+clockSlew+(Minecraft.getInstance().isPaused()?0:partial);}
- public static float strength(){if(state==null)return 0;double t=now(0),c=state.countdown(t),b=state.blastAge(t);if(c<0)return 0;if(b<0)return (float)((0.025+0.095*EventState.smooth(c/state.collapseTicks()))*SHAKE_SCALE);double shock=0.50*Math.exp(-b/34)+0.06*Math.exp(-b/220);
+ // Advance procedural visuals by elapsed render time, not just uneven 20 Hz callbacks.
+ // Follow authoritative server ticks with bounded correction; freeze normally on pause.
+ public static double visualNow(float partial){
+  double target=now(partial);
+  long nanos=System.nanoTime();
+  if(Double.isNaN(visualClock)||visualClockNanos==0L){visualClock=target;}
+  else if(!Minecraft.getInstance().isPaused()){
+   double elapsedTicks=Math.clamp((nanos-visualClockNanos)/50_000_000.0,0.0,3.0);
+   visualClock+=elapsedTicks;
+   double drift=target-visualClock;
+   // A genuine discontinuity must not leave the animation desynchronized.
+   if(Math.abs(drift)>20.0)visualClock=target;
+   else visualClock+=Math.clamp(drift*0.13,-0.15,0.15);
+  }
+  visualClockNanos=nanos;
+  return visualClock;
+ }
+ public static float strength(){if(state==null)return 0;double t=Double.isNaN(visualClock)?now(0):visualClock,c=state.countdown(t),b=state.blastAge(t);if(c<0)return 0;if(b<0)return (float)((0.025+0.095*EventState.smooth(c/state.collapseTicks()))*SHAKE_SCALE);double shock=0.50*Math.exp(-b/34)+0.06*Math.exp(-b/220);
   shock+=0.13*Math.exp(-Math.pow((b-8)/7.0,2.0));
   shock+=0.065*Math.exp(-Math.pow((b-24)/10.0,2.0));
   return (float)(shock*state.fade(t)*SHAKE_SCALE);}
@@ -109,7 +134,7 @@ public final class NovaClient implements ClientModInitializer {
  }
  private static void ensureShake(){if(shake==null){shake=new NovaShake();VeilRenderSystem.renderer().getScreenShakeManager().addScreenShake(shake);}}
  public static boolean activeIn(ClientLevel world){return state!=null&&world!=null&&eventWorld==world;}
- public static void clear(){state=null;stars=java.util.List.of();eventWorld=null;clockSlew=0.0;clockTarget=0.0;shaderReported=false;NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
+ public static void clear(){state=null;stars=java.util.List.of();eventWorld=null;clockSlew=0.0;clockTarget=0.0;visualClock=Double.NaN;visualClockNanos=0L;traceStartNanos=0L;traceFrames=0;shaderReported=false;NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
  private static void render(WorldRenderContext ctx){
   if(!activeIn(ctx.world()))return;
   var renderer=VeilRenderSystem.renderer();
@@ -125,7 +150,7 @@ public final class NovaClient implements ClientModInitializer {
    LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_SHADER_READY one_pass=true stars={} blastOctaves={} gasSteps={}",stars.size(),BLAST_OCTAVES,GAS_STEPS);
   }
   float partial=ctx.tickCounter().getGameTimeDeltaPartialTick(false);
-  double t=now(partial),c=state.countdown(t),b=state.blastAge(t);
+  double t=visualNow(partial),c=state.countdown(t),b=state.blastAge(t);
   SOURCE_CLIP.set((float)state.x(),(float)state.y(),(float)state.z(),0.0f)
     .mul(ctx.positionMatrix()).mul(ctx.projectionMatrix());
   float sourceX=-2.0f,sourceY=-2.0f;
@@ -187,6 +212,16 @@ public final class NovaClient implements ClientModInitializer {
   projections.setVectors(STAR_PROJECTION);
   shader.getUniform("StarCount").setInt(count);
   renderer.getPostProcessingManager().runPipeline(pipeline);
+  if(TRACE_FRAMES){
+   long nanos=System.nanoTime();
+   if(traceStartNanos==0L)traceStartNanos=nanos;
+   traceFrames++;
+   if(nanos-traceStartNanos>=3_000_000_000L){
+    LoggerFactory.getLogger("supernovaveil").info("SUPERNOVA_FRAME_TRACE id={} frames={} visualTick={} gameTick={} blastTick={} paused={}",
+     state.id(),traceFrames,t,now(0),b,Minecraft.getInstance().isPaused());
+    traceStartNanos=nanos;traceFrames=0;
+   }
+  }
  }
  private static final class NovaShake extends ScreenShakeType {
   NovaShake(){super(RandomSource.create(),Integer.MAX_VALUE);}
