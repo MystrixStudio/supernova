@@ -29,6 +29,8 @@ public final class NovaClient implements ClientModInitializer {
  // Multiverse-based worlds may expose aliases that differ from server dimension IDs.
  private static ClientLevel eventWorld;
  private static long localTicks,anchorLocal,anchorServer;
+ // Small server/client tick drift is corrected gradually; no 5-second animation jumps.
+ private static double clockSlew,clockTarget;
  private static boolean collapsed,blasted,shaderReported,preSilent,echoOne,echoTwo;
  private static NovaShake shake;
  private static final ResourceLocation ID=ResourceLocation.fromNamespaceAndPath("supernovaveil","nova");
@@ -49,7 +51,7 @@ public final class NovaClient implements ClientModInitializer {
  public void onInitializeClient(){
   ClientPlayNetworking.registerGlobalReceiver(NovaPacket.TYPE,(p,c)->c.client().execute(()->apply(p)));
   ClientPlayConnectionEvents.DISCONNECT.register((h,c)->clear());
-  ClientTickEvents.END_CLIENT_TICK.register(mc->{if(mc.level==null){if(state!=null)clear();return;}if(mc.isPaused())return;localTicks++;if(state!=null&&eventWorld!=mc.level){clear();return;}tickSounds();NovaAudit.tick(mc);});
+  ClientTickEvents.END_CLIENT_TICK.register(mc->{if(mc.level==null){if(state!=null)clear();return;}if(mc.isPaused())return;localTicks++;if(state!=null){clockSlew+=Math.clamp(clockTarget-clockSlew,-0.12,0.12);}if(state!=null&&eventWorld!=mc.level){clear();return;}tickSounds();NovaAudit.tick(mc);});
   WorldRenderEvents.START.register(ctx->NovaLighting.update(ctx.tickCounter().getGameTimeDeltaPartialTick(false)));
   // Execute Veil composition at the final Fabric world-render hook, after custom skies.
   WorldRenderEvents.END.register(NovaClient::render);
@@ -58,22 +60,39 @@ public final class NovaClient implements ClientModInitializer {
  public static void apply(NovaPacket packet){
   var updated=packet.states();
   if(updated.isEmpty()){clear();return;}
-  // Latest detonation controls cinematic audio/camera; all stars render independently.
+  // Keep the currently brightest/oldest source during overlapping fade-ins.
+  // Most recent detonation still drives the global cinematic audio/lighting.
   EventState focus=updated.get(updated.size()-1);
   for(EventState e:updated)
    if(e.collapse()>=0&&(focus.collapse()<0||e.collapse()>focus.collapse()))focus=e;
-  boolean fresh=state==null||state.id()!=focus.id();
-  if(fresh){clear();collapsed=false;blasted=false;preSilent=false;echoOne=false;echoTwo=false;}
+  ClientLevel currentWorld=Minecraft.getInstance().level;
+  boolean newWorld=state==null||eventWorld!=currentWorld;
+  boolean focusChanged=state==null||state.id()!=focus.id();
+  if(newWorld)clear();
+  else if(focusChanged){
+   // Switching the audio source must NOT destroy and recreate Veil light.
+   NovaAudio.stopAll();
+   if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}
+  }
+  if(focusChanged){collapsed=false;blasted=false;preSilent=false;echoOne=false;echoTwo=false;}
   stars=updated;
   state=focus;
-  eventWorld=Minecraft.getInstance().level;
-  anchorServer=packet.clock();
-  anchorLocal=localTicks;
+  eventWorld=currentWorld;
+  if(newWorld){
+   anchorServer=packet.clock();
+   anchorLocal=localTicks;
+   clockSlew=0.0;
+   clockTarget=0.0;
+  }else{
+   // Resync only the clock target, not the rendered time itself.
+   double error=Math.clamp(packet.clock()-now(0),-12.0,12.0);
+   clockTarget=clockSlew+error;
+  }
   if(eventWorld!=null&&!focus.dimension().equals(eventWorld.dimension().location().toString()))
    LoggerFactory.getLogger("supernovaveil").debug("Server world id {} differs from local dimension {}; binding to active snapshot",focus.dimension(),eventWorld.dimension().location());
-  if(fresh&&focus.collapse()<0)NovaAudio.play("idle_hum",true,0.26f);
+  if(focusChanged&&focus.collapse()<0)NovaAudio.play("idle_hum",true,0.26f);
  }
- public static double now(float partial){return anchorServer+(localTicks-anchorLocal)+(Minecraft.getInstance().isPaused()?0:partial);}
+ public static double now(float partial){return anchorServer+(localTicks-anchorLocal)+clockSlew+(Minecraft.getInstance().isPaused()?0:partial);}
  public static float strength(){if(state==null)return 0;double t=now(0),c=state.countdown(t),b=state.blastAge(t);if(c<0)return 0;if(b<0)return (float)((0.025+0.095*EventState.smooth(c/state.collapseTicks()))*SHAKE_SCALE);double shock=0.50*Math.exp(-b/34)+0.06*Math.exp(-b/220);
   shock+=0.13*Math.exp(-Math.pow((b-8)/7.0,2.0));
   shock+=0.065*Math.exp(-Math.pow((b-24)/10.0,2.0));
@@ -90,7 +109,7 @@ public final class NovaClient implements ClientModInitializer {
  }
  private static void ensureShake(){if(shake==null){shake=new NovaShake();VeilRenderSystem.renderer().getScreenShakeManager().addScreenShake(shake);}}
  public static boolean activeIn(ClientLevel world){return state!=null&&world!=null&&eventWorld==world;}
- public static void clear(){state=null;stars=java.util.List.of();eventWorld=null;shaderReported=false;NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
+ public static void clear(){state=null;stars=java.util.List.of();eventWorld=null;clockSlew=0.0;clockTarget=0.0;shaderReported=false;NovaLighting.clear();NovaAudio.stopAll();if(shake!=null){shake.remove();VeilRenderSystem.renderer().getScreenShakeManager().removeScreenShake(shake);shake=null;}}
  private static void render(WorldRenderContext ctx){
   if(!activeIn(ctx.world()))return;
   var renderer=VeilRenderSystem.renderer();
