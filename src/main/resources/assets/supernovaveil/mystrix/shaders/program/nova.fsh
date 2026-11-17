@@ -6,7 +6,7 @@ uniform sampler2D DiffuseDepthSampler;
 uniform mat4 InverseProjection,InverseView;
 uniform vec3 StarDirection;
 uniform vec3 CameraWorldPosition;
-uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale,WorldFxStrength;
+uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale,CameraFxStrength;
 in vec2 texCoord;
 out vec4 fragColor;
 // Custom functions have unique names, distinct from GLSL noise1..noise4.
@@ -340,108 +340,70 @@ float novaWorldShaft(vec3 worldPos, vec3 right, vec3 up, float seconds) {
     return clamp((0.80 * broad + 0.36 * narrow - 0.24) * drift, 0.0, 1.0);
 }
 
-// Camera-ray integration of ACTUAL world-coordinate plasma. Each sample is at
-// CameraWorldPosition + ray * distance (blocks), not a screen UV or sky sphere.
-// World-grid anchors keep magnetic flux tubes fixed while the camera moves.
-// Low-cost analytic fields: no recursive noise, textures, or per-pixel FBM.
-// Animated landing scars on real terrain, shared with the Quasar rain's
-// 11x11-block spawn grid. They exist only where the depth buffer has geometry.
-vec3 novaGroundImpact(vec3 worldHit, float seconds, float charge, float blastAge) {
-    vec2 cell = floor(worldHit.xz / 11.0);
-    vec2 centre = (cell + vec2(0.5)) * 11.0;
-    float dist = length(worldHit.xz - centre);
-    float seed = fract(sin(dot(cell, vec2(37.21, 91.73))) * 43758.5453);
-    float phase = fract(seconds * 0.62 + seed);
-    float rippleRadius = 0.45 + phase * 3.2;
-    float dr = (dist - rippleRadius) / (0.40 + phase * 0.16);
-    float ring = exp(-dr * dr) * (1.0 - phase);
-    float hot = exp(-dist * dist / 3.8) * (0.40 + 0.20 * sin(seconds * 4.7 + seed * 6.28));
-    vec3 tint = vec3(1.0, 0.46, 0.18);
-    float intensity = smoothstep(0.45, 0.97, charge) * 0.48;
-    if (blastAge >= 0.0) {
-        tint = mix(vec3(1.0, 0.28, 0.65), vec3(0.26, 0.97, 0.91), seed);
-        intensity = 0.65 + 0.35 * exp(-blastAge / 11.0);
-    }
-    return tint * (ring * 0.22 + hot * 0.13) * intensity;
-}
-
-vec3 novaWorldPlasmaSample(vec3 world, vec3 dir, vec3 right, vec3 up,
-                           float seconds, float charge, float blastAge) {
-    vec2 plane = vec2(dot(world, right), dot(world, up));
-    vec2 tile = floor(plane / 21.0);
-    float seed = fract(sin(dot(tile, vec2(127.1, 311.7))) * 43758.5453);
-    vec2 anchor = (tile + vec2(0.50)) * 21.0
-                + vec2(sin(seed * 12.3), cos(seed * 7.7)) * 3.4;
-
-    // A tube bent into an animated helix along the physical stellar light axis.
-    float along = dot(world, dir);
-    vec2 twist = vec2(sin(along * 0.19 - seconds * 1.35 + seed * 6.28),
-                      cos(along * 0.15 + seconds * 0.92 + seed * 4.10)) * 2.3;
-    vec2 transverse = plane - anchor + twist;
-    float radial2 = dot(transverse, transverse);
-    float wide = exp(-radial2 * 0.042);
-    float hotCore = exp(-radial2 * 0.26);
-    float energyTrain = 0.64 + 0.36 * sin(along * 0.31 - seconds * 3.6 + seed * 6.28);
-    float filament = wide * (0.21 + 0.15 * energyTrain) + hotCore * 0.60 * energyTrain;
-    // Fade at tile borders to avoid the jump between adjacent field anchors.
-    vec2 inTile = fract(plane / 21.0);
-    vec2 edge = min(inTile, 1.0 - inTile);
-    float seamFade = smoothstep(0.0, 0.22, edge.x)
-                   * smoothstep(0.0, 0.22, edge.y);
-    filament *= seamFade;
-
-    // Broken plasma knots occupy finite XYZ cells and drift IN the scene.
-    vec3 cell = floor(world / 17.0);
-    vec3 offset = (fract(world / 17.0) - 0.5) * 17.0;
-    float knotSeed = fract(sin(dot(cell, vec3(17.71, 51.73, 103.87))) * 37581.451);
-    vec3 coreShift = vec3(sin(seconds * 0.63 + knotSeed * 6.283),
-                          cos(seconds * 0.46 + knotSeed * 5.1),
-                          sin(seconds * 0.77 + knotSeed * 9.2)) * 2.0;
-    vec3 local = offset - coreShift;
-    float knot = exp(-dot(local, local) * 0.095);
-    float breakup = 0.70 + 0.30 * sin(seconds * 4.0 + knotSeed * 7.0);
-    filament += knot * breakup * 0.42;
-
-    vec3 tint = vec3(1.0, 0.64, 0.30);
-    if (blastAge >= 0.0)
-        tint = mix(vec3(1.0, 0.28, 0.62), vec3(0.26, 0.94, 0.91), seed);
-    float gain = 0.10 + 0.30 * charge;
-    if (blastAge >= 0.0)
-        gain = 0.20 + 0.65 * exp(-blastAge / 22.0);
-    return tint * filament * gain;
-}
-
-vec3 novaWorldPlasmaVolume(vec3 camera, vec3 viewRay, vec3 dir,
-                            vec3 right, vec3 up, float distanceLimit,
-                            float seconds, float charge, float blastAge) {
-    float interval = min(distanceLimit, 60.0) - 2.5;
-    if (interval <= 0.0) return vec3(0.0);
-    const int NOVA_WORLD_STEPS = 4;
-    float ds = interval / float(NOVA_WORLD_STEPS);
-    vec3 scattered = vec3(0.0);
-    float transmittance = 1.0;
-    for (int stepIndex = 0; stepIndex < NOVA_WORLD_STEPS; stepIndex++) {
-        float distanceAtSample = 2.5 + (float(stepIndex) + 0.5) * ds;
-        vec3 p = camera + viewRay * distanceAtSample;
-        vec3 plasma = novaWorldPlasmaSample(p, dir, right, up,
-                                           seconds, charge, blastAge);
-        // Finite Beer-Lambert-like attenuation, no fullscreen additive fog.
-        float density = dot(plasma, vec3(0.2126, 0.7152, 0.0722));
-        float opticalDepth = density * ds * 0.017;
-        float absorption = 1.0 - exp(-opticalDepth);
-        scattered += transmittance * plasma * ds * 0.020;
-        transmittance *= (1.0 - absorption);
-    }
-    return min(scattered, vec3(0.29));
-}
-
 // Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
 // falling on blocks is rendered independently by NovaLighting's Veil directional light.
 void main(){
-    vec2 jitter = vec2(sin(Time * 57.0) + 0.5 * sin(Time * 91.0), cos(Time * 63.0)) * Shake * 0.0016;
-    vec2 uv = clamp(texCoord + jitter, vec2(0.001), vec2(0.999));
+    // VEIL CAMERA LENS: small, time-synchronized shock fronts. All coordinates
+    // are screen UVs, unlike the fixed world-space direction of the supernova.
+    // The effect fades when the projected star leaves the view; it never paints
+    // an opaque white overlay across the frame or over Minecraft's HUD.
+    float lensImpact = 0.0;
+    float lensRing = 0.0;
+    vec2 lensDirection = vec2(0.0);
+    vec2 lensSource = vec2(StarScreenX, StarScreenY);
+    vec2 lensSize = vec2(textureSize(DiffuseSampler0, 0));
+    float lensAspect = lensSize.x / max(lensSize.y, 1.0);
+    if (CameraFxStrength > 0.001 && EventFade > 0.001) {
+        if (BlastAge >= 0.0) {
+            float age = BlastAge;
+            float firstKick = exp(-age * 4.6);
+            float echoA = (age - 0.66) / 0.29;
+            float echoB = (age - 1.48) / 0.44;
+            lensImpact = (firstKick + 0.30 * exp(-echoA * echoA)
+                         + 0.17 * exp(-echoB * echoB))
+                         * CameraFxStrength * EventFade;
+            // Do not pull a ring in from an imaginary origin when the star is
+            // behind the camera or far offscreen.
+            if (lensSource.x > -0.12 && lensSource.x < 1.12
+                && lensSource.y > -0.12 && lensSource.y < 1.12) {
+                vec2 fromStar = (texCoord - lensSource) * vec2(lensAspect, 1.0);
+                float radial = length(fromStar);
+                lensDirection = fromStar / max(radial, 0.0001);
+                lensDirection.x /= lensAspect;
+                // Nonlinear travel + broader echo, both decelerating smoothly.
+                float front = 0.035 + 0.91 * (1.0 - exp(-age * 1.36));
+                float width = 0.037 + 0.033 * (1.0 - exp(-age * 0.84));
+                float distanceA = (radial - front) / width;
+                float distanceB = (radial - front * 0.77) / (width * 1.50);
+                lensRing = (exp(-distanceA * distanceA)
+                           + 0.36 * exp(-distanceB * distanceB))
+                           * exp(-age / 2.65) * CameraFxStrength * EventFade;
+            }
+        } else {
+            // Light lens pressure while the star collapses: never a full-frame flash.
+            lensImpact = 0.045 * pow(Charge, 4.0)
+                         * (0.65 + 0.35 * sin(Time * 7.5))
+                         * CameraFxStrength * EventFade;
+        }
+    }
+    vec2 jitter = vec2(sin(Time * 57.0) + 0.5 * sin(Time * 91.0),
+                        cos(Time * 63.0)) * Shake * 0.0016;
+    // Distort sampled world and its matching depth/rays together so the sky
+    // appears anchored while the camera lens briefly refracts the whole scene.
+    vec2 lensWarp = lensDirection * (0.0025 * lensRing + 0.0004 * lensImpact);
+    vec2 uv = clamp(texCoord + jitter + lensWarp, vec2(0.001), vec2(0.999));
     vec4 scene = texture(DiffuseSampler0, uv);
     float depth = texture(DiffuseDepthSampler, uv).r;
+    // Two extra color fetches only when the camera is hit and geometry is
+    // present. The star itself keeps its original HDR-like plasma palette.
+    if (depth < 0.99995 && lensImpact + lensRing > 0.002) {
+        float fringe = min(0.00145, 0.00065 * lensImpact + 0.0011 * lensRing);
+        vec2 shift = lensDirection * fringe;
+        scene.r = mix(scene.r, texture(DiffuseSampler0,
+                      clamp(uv + shift, vec2(0.001), vec2(0.999))).r, 0.84);
+        scene.b = mix(scene.b, texture(DiffuseSampler0,
+                      clamp(uv - shift, vec2(0.001), vec2(0.999))).b, 0.84);
+    }
     vec4 clip = InverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
     vec3 ray = normalize((InverseView * vec4(normalize(clip.xyz / clip.w), 0.0)).xyz);
     vec3 D = normalize(StarDirection);
@@ -599,33 +561,6 @@ void main(){
         }
     }
 
-    // Real 3D shader volume: light travels through world-space flux tubes and
-    // tumbling plasma knots. The opaque scene depth stops the integration before
-    // a wall or mountain; sky rays use a finite 60-block camera-relative extent.
-    // Keep this AFTER sky composition, but BEFORE the localized stare glare.
-    float worldIgnition = smoothstep(0.26, 0.64, Charge);
-    if (blast) worldIgnition = 1.0;
-    if (worldIgnition > 0.001 && EventFade > 0.001 && depth < 0.99995
-        && WorldFxStrength > 0.001 && dot(ray, D) > -0.25) {
-        float visibleDistance = 60.0;
-        if (depth < 0.99995) {
-            vec4 worldClip = InverseProjection * vec4(uv * 2.0 - 1.0,
-                                                      depth * 2.0 - 1.0, 1.0);
-            visibleDistance = min(60.0, length(worldClip.xyz /
-                                  max(abs(worldClip.w), 0.0001)));
-        }
-        if (visibleDistance > 4.0) {
-            vec3 volume = novaWorldPlasmaVolume(CameraWorldPosition, ray, D,
-                          right, up, visibleDistance, Time, Charge, BlastAge);
-            float viewScatter = 0.48 + 0.52 * smoothstep(-0.25, 0.95, dot(ray, D));
-            color += volume * viewScatter * worldIgnition * EventFade * WorldFxStrength;
-            // Highlight real visible landing surfaces, never the sky or HUD.
-            vec3 groundPoint = CameraWorldPosition + ray * visibleDistance;
-            color += novaGroundImpact(groundPoint, Time, Charge, BlastAge)
-                   * EventFade * WorldFxStrength;
-        }
-    }
-
     // Only compress the sky's highlights; keep terrain's lighting untouched.
     if (depth > 0.99995) color = novaSoftClip(color);
 
@@ -668,6 +603,21 @@ void main(){
     // exposure remains confined around the celestial body.
     float whiteOverlay = clamp(dazzle * (0.045 + 0.48 * localGlare), 0.0, 0.52);
     color = mix(color, vec3(1.0, 0.98, 0.96), whiteOverlay);
+
+
+    // Lens exposure and peripheral shadow: small temporary contrasts so the
+    // scene remains readable even when the supernova covers the entire sky.
+    if (lensImpact + lensRing > 0.002) {
+        vec2 fromCenter = (texCoord - vec2(0.5)) * vec2(lensAspect, 1.0);
+        float periphery = smoothstep(0.22, 0.92, length(fromCenter));
+        float darkEdge = min(0.20, 0.16 * lensImpact + 0.055 * lensRing) * periphery;
+        color *= 1.0 - darkEdge;
+        // Animated cyan/pink rim from the moving shock front; preserve texture.
+        vec3 lensTint = mix(vec3(0.37, 0.88, 1.0), vec3(1.0, 0.44, 0.76),
+                            0.5 + 0.5 * sin(Time * 1.75));
+        color += lensTint * min(0.105, 0.105 * lensRing) * (1.0 - 0.35 * periphery);
+        color *= 1.0 + 0.045 * lensImpact * (1.0 - 0.65 * periphery);
+    }
 
     // One-LSB animated dither reduces banding in smooth halos on LDR targets.
     if (depth > 0.99995)
