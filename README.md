@@ -44,6 +44,16 @@ Opciones de Java del CLIENTE (antes de iniciar Minecraft):
 
 No se han medido FPS ni compilado estos cambios: se requiere prueba ingame, particularmente con AMD y varias supernovas. Los JAR de la carpeta `dist/` no incluyen estas modificaciones hasta compilar el proyecto.
 
+## Suavidad visual y sincronizacion
+
+- La aparicion de una estrella usa una curva `smoothstep` de ~0.6 segundos en lugar de un desvanecimiento lineal de 1.5 segundos: se revela mas pronto, sin aparecer de golpe.
+- Cada snapshot de red ajusta el objetivo del reloj, pero las correcciones pequenas se distribuyen progresivamente entre ticks del cliente. Esto evita saltos de fase cada cinco segundos; tambien mantiene sincronizados el postshader, la iluminacion y la sacudida.
+- Si una estrella se crea en la misma direccion que otra, la nueva no oculta inmediatamente la antigua mientras es casi transparente. Se mantiene la evaluacion de una sola superficie por pixel.
+- El temblor adicional del postshader tiene frecuencias mas bajas para evitar aliasing perceptible cuando la explosion limita los FPS.
+- El cambio entre estrellas en una misma dimension ya no destruye y recrea la luz de Veil: se actualiza la direccion de la luz existente.
+
+Estos cambios son de tiempo/transicion, NO certifican 60 FPS: si la GPU continua al 100 % durante la explosion se necesita un perfil GPU y ajustar `-Dsupernovaveil.blastOctaves` / `-Dsupernovaveil.gasSteps` segun la tarjeta.
+
 ## Quasar / recursos antiguos
 
 El proyecto ya no genera las particulas `supernovaveil:supernova_rain`. Desde esta revision, Gradle excluye los directorios Quasar antiguos de los recursos procesados y de los JAR de distribucion, aun si quedaron archivos de una compilacion incremental anterior. **La exclusion no puede arreglar un JAR antiguo instalado**, ni un resource pack externo.
