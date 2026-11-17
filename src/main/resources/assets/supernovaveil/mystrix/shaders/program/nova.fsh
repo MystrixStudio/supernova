@@ -6,7 +6,7 @@ uniform sampler2D DiffuseDepthSampler;
 uniform mat4 InverseProjection,InverseView;
 uniform vec3 StarDirection;
 uniform vec3 CameraWorldPosition;
-uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale;
+uniform float Time,Charge,BlastAge,EventFade,AngularRadius,Shake,StarScreenX,StarScreenY,FlashScale,WorldFxStrength;
 in vec2 texCoord;
 out vec4 fragColor;
 // Custom functions have unique names, distinct from GLSL noise1..noise4.
@@ -340,6 +340,80 @@ float novaWorldShaft(vec3 worldPos, vec3 right, vec3 up, float seconds) {
     return clamp((0.80 * broad + 0.36 * narrow - 0.24) * drift, 0.0, 1.0);
 }
 
+// Camera-ray integration of ACTUAL world-coordinate plasma. Each sample is at
+// CameraWorldPosition + ray * distance (blocks), not a screen UV or sky sphere.
+// World-grid anchors keep magnetic flux tubes fixed while the camera moves.
+// Low-cost analytic fields: no recursive noise, textures, or per-pixel FBM.
+vec3 novaWorldPlasmaSample(vec3 world, vec3 dir, vec3 right, vec3 up,
+                           float seconds, float charge, float blastAge) {
+    vec2 plane = vec2(dot(world, right), dot(world, up));
+    vec2 tile = floor(plane / 21.0);
+    float seed = fract(sin(dot(tile, vec2(127.1, 311.7))) * 43758.5453);
+    vec2 anchor = (tile + vec2(0.50)) * 21.0
+                + vec2(sin(seed * 12.3), cos(seed * 7.7)) * 3.4;
+
+    // A tube bent into an animated helix along the physical stellar light axis.
+    float along = dot(world, dir);
+    vec2 twist = vec2(sin(along * 0.19 - seconds * 1.35 + seed * 6.28),
+                      cos(along * 0.15 + seconds * 0.92 + seed * 4.10)) * 2.3;
+    vec2 transverse = plane - anchor + twist;
+    float radial2 = dot(transverse, transverse);
+    float wide = exp(-radial2 * 0.042);
+    float hotCore = exp(-radial2 * 0.26);
+    float energyTrain = 0.64 + 0.36 * sin(along * 0.31 - seconds * 3.6 + seed * 6.28);
+    float filament = wide * (0.21 + 0.15 * energyTrain) + hotCore * 0.60 * energyTrain;
+    // Fade at tile borders to avoid the jump between adjacent field anchors.
+    vec2 inTile = fract(plane / 21.0);
+    vec2 edge = min(inTile, 1.0 - inTile);
+    float seamFade = smoothstep(0.0, 0.22, edge.x)
+                   * smoothstep(0.0, 0.22, edge.y);
+    filament *= seamFade;
+
+    // Broken plasma knots occupy finite XYZ cells and drift IN the scene.
+    vec3 cell = floor(world / 17.0);
+    vec3 offset = (fract(world / 17.0) - 0.5) * 17.0;
+    float knotSeed = fract(sin(dot(cell, vec3(17.71, 51.73, 103.87))) * 37581.451);
+    vec3 coreShift = vec3(sin(seconds * 0.63 + knotSeed * 6.283),
+                          cos(seconds * 0.46 + knotSeed * 5.1),
+                          sin(seconds * 0.77 + knotSeed * 9.2)) * 2.0;
+    vec3 local = offset - coreShift;
+    float knot = exp(-dot(local, local) * 0.095);
+    float breakup = 0.70 + 0.30 * sin(seconds * 4.0 + knotSeed * 7.0);
+    filament += knot * breakup * 0.42;
+
+    vec3 tint = vec3(1.0, 0.64, 0.30);
+    if (blastAge >= 0.0)
+        tint = mix(vec3(1.0, 0.28, 0.62), vec3(0.26, 0.94, 0.91), seed);
+    float gain = 0.10 + 0.30 * charge;
+    if (blastAge >= 0.0)
+        gain = 0.20 + 0.65 * exp(-blastAge / 22.0);
+    return tint * filament * gain;
+}
+
+vec3 novaWorldPlasmaVolume(vec3 camera, vec3 viewRay, vec3 dir,
+                            vec3 right, vec3 up, float distanceLimit,
+                            float seconds, float charge, float blastAge) {
+    float interval = min(distanceLimit, 60.0) - 2.5;
+    if (interval <= 0.0) return vec3(0.0);
+    const int NOVA_WORLD_STEPS = 4;
+    float ds = interval / float(NOVA_WORLD_STEPS);
+    vec3 scattered = vec3(0.0);
+    float transmittance = 1.0;
+    for (int stepIndex = 0; stepIndex < NOVA_WORLD_STEPS; stepIndex++) {
+        float distanceAtSample = 2.5 + (float(stepIndex) + 0.5) * ds;
+        vec3 p = camera + viewRay * distanceAtSample;
+        vec3 plasma = novaWorldPlasmaSample(p, dir, right, up,
+                                           seconds, charge, blastAge);
+        // Finite Beer-Lambert-like attenuation, no fullscreen additive fog.
+        float density = dot(plasma, vec3(0.2126, 0.7152, 0.0722));
+        float opticalDepth = density * ds * 0.017;
+        float absorption = 1.0 - exp(-opticalDepth);
+        scattered += transmittance * plasma * ds * 0.020;
+        transmittance *= (1.0 - absorption);
+    }
+    return min(scattered, vec3(0.29));
+}
+
 // Camera-facing flare, morphing plasma and expanding sky shock fronts. The light
 // falling on blocks is rendered independently by NovaLighting's Veil directional light.
 void main(){
@@ -501,6 +575,29 @@ void main(){
                     (0.55 * shaftA + 0.45 * shaftB) * 0.21
                     * alignment * pathWeight * pulse * EventFade);
             color += atmosphere * ribbonLight;
+        }
+    }
+
+    // Real 3D shader volume: light travels through world-space flux tubes and
+    // tumbling plasma knots. The opaque scene depth stops the integration before
+    // a wall or mountain; sky rays use a finite 60-block camera-relative extent.
+    // Keep this AFTER sky composition, but BEFORE the localized stare glare.
+    float worldIgnition = smoothstep(0.26, 0.64, Charge);
+    if (blast) worldIgnition = 1.0;
+    if (worldIgnition > 0.001 && EventFade > 0.001
+        && WorldFxStrength > 0.001 && dot(ray, D) > -0.25) {
+        float visibleDistance = 60.0;
+        if (depth < 0.99995) {
+            vec4 worldClip = InverseProjection * vec4(uv * 2.0 - 1.0,
+                                                      depth * 2.0 - 1.0, 1.0);
+            visibleDistance = min(60.0, length(worldClip.xyz /
+                                  max(abs(worldClip.w), 0.0001)));
+        }
+        if (visibleDistance > 4.0) {
+            vec3 volume = novaWorldPlasmaVolume(CameraWorldPosition, ray, D,
+                          right, up, visibleDistance, Time, Charge, BlastAge);
+            float viewScatter = 0.48 + 0.52 * smoothstep(-0.25, 0.95, dot(ray, D));
+            color += volume * viewScatter * worldIgnition * EventFade * WorldFxStrength;
         }
     }
 
